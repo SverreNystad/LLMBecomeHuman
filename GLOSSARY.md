@@ -32,6 +32,10 @@ _Avoid_: visited flag, history check
 An action sequence from the game that tests reflexes, not judgement. It always succeeds and is never shown to the model as a choice, unless succeeding or failing is really a decision: a player could fail it on purpose to spare someone, let someone win or let themselves be hurt (e.g. whether to shoot, whether to beat Hank in a fight or let him win, whether to step out of his way). Those are shown as choices. Moments that test only attention (wandering off without Carl, taking the wrong path behind North, forgetting a tool) are treated the same way: the attentive player always passes.
 _Avoid_: QTE choice, willingness choice
 
+**Guess**:
+A choice with a right answer, where a wrong answer changes what happens next: Hank's password in Last Chance, Connor (a wrong one keeps the terminal locked and Connor tries again), his son's name at CyberLife Tower, and the murder weapon in Partners. It is always shown to the model as a choice, never passed on its own. A choice whose wrong answers only change the dialogue (Hank's dog's name) is not a Guess.
+_Avoid_: puzzle, quiz, test
+
 **Presence Guard**:
 A rule placed before a side character's line or conversation that skips it when that character's Fate has ended or they are elsewhere (e.g. Simon's line in Jericho after he died in The Stratford Tower, "Talk to Luther" at the bus station after he died in Midnight Train). The scene carries on without them; nothing is rewritten.
 _Avoid_: dead-speaker check, ghost filter
