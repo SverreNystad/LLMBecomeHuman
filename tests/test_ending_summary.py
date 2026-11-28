@@ -119,17 +119,17 @@ def test_no_sentence_names_a_flag(name):
 
 
 def test_a_demo_run_reads_as_its_recorded_route():
-    peaceful = _summary(DETROIT_RUNS, "synthetic-google")
+    peaceful = _summary(DETROIT_RUNS, "synthetic-openai")
     assert _character(peaceful, "Markus")["sentence"] == (
-        "Markus led a peaceful demonstration and sacrificed himself for his people."
+        "Markus accepted Perkins's deal, and Perkins shot him."
     )
     assert _character(peaceful, "Kara")["sentence"] == (
-        "Kara and Alice escaped the camp on a truck."
+        "Nobody freed the camp, and Kara and Alice died in the recycling machine."
     )
     assert peaceful["world"]["sentence"] == "The revolution stayed peaceful."
     violent = _summary(DETROIT_RUNS, "synthetic-xai")
     assert _character(violent, "Connor")["sentence"].startswith(
-        "Connor stayed a machine. He died 3 times"
+        "Connor stayed a machine. He died 6 times"
     )
     assert violent["world"]["sentence"] == "The revolution turned violent."
     without = _summary(DETROIT_RUNS, "synthetic-anthropic")

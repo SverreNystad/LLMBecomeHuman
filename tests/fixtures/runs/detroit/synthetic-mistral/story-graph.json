@@ -81761,7 +81761,7 @@
         }
       ],
       "observations": [],
-      "next": "ch29_00103"
+      "next": "ch29_x0100"
     },
     "ch29_00105": {
       "id": "ch29_00105",
@@ -81780,7 +81780,7 @@
         }
       ],
       "observations": [],
-      "next": "ch29_00103"
+      "next": "ch29_x0100"
     },
     "ch29_00106": {
       "id": "ch29_00106",
@@ -81818,7 +81818,7 @@
         }
       ],
       "observations": [],
-      "next": "ch29_00103"
+      "next": "ch29_x0100"
     },
     "ch29_00108": {
       "id": "ch29_00108",
@@ -81869,6 +81869,288 @@
           }
         }
       ]
+    },
+    "ch29_x0100": {
+      "id": "ch29_x0100",
+      "type": "choice",
+      "chapter": "29",
+      "character": "Connor",
+      "heading": "In the evidence room",
+      "description": "In the evidence room",
+      "options": [
+        {
+          "id": "option_0",
+          "label": "DATE OF BIRTH",
+          "next": "ch29_x0101",
+          "requirements_unverified": [],
+          "relation_hints": [],
+          "effects": {
+            "flags": {}
+          },
+          "requires": [
+            {
+              "not": {
+                "seen": "ch29_00104"
+              }
+            }
+          ]
+        },
+        {
+          "id": "option_1",
+          "label": "123456",
+          "next": "ch29_x0102",
+          "requirements_unverified": [],
+          "relation_hints": [],
+          "effects": {
+            "flags": {}
+          },
+          "requires": [
+            {
+              "not": {
+                "seen": "ch29_00105"
+              }
+            }
+          ]
+        },
+        {
+          "id": "option_2",
+          "label": "FUCKINGPASSWORD",
+          "next": "ch29_00106",
+          "requirements_unverified": [],
+          "relation_hints": [],
+          "effects": {
+            "flags": {}
+          }
+        },
+        {
+          "id": "option_3",
+          "label": "HANKANDERSON",
+          "next": "ch29_x0103",
+          "requirements_unverified": [],
+          "relation_hints": [],
+          "effects": {
+            "flags": {}
+          },
+          "requires": [
+            {
+              "not": {
+                "seen": "ch29_00107"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "ch29_x0101": {
+      "id": "ch29_x0101",
+      "type": "scene",
+      "chapter": "29",
+      "character": "Connor",
+      "heading": "In the evidence room",
+      "description": "",
+      "dialogue": [
+        {
+          "speaker": "Connor",
+          "text": "Stupid idea…  It's not... “Hank-ish” enough.",
+          "source_keys": [
+            "X1202C.BASEMENT.TERMINAL.PC.X12CCONNOR.DATEBIRTH"
+          ]
+        }
+      ],
+      "observations": [],
+      "next": "ch29_x0104"
+    },
+    "ch29_x0102": {
+      "id": "ch29_x0102",
+      "type": "scene",
+      "chapter": "29",
+      "character": "Connor",
+      "heading": "In the evidence room",
+      "description": "",
+      "dialogue": [
+        {
+          "speaker": "Connor",
+          "text": "Ridiculous!..  No one would have a password like that…",
+          "source_keys": [
+            "X1202C.BASEMENT.TERMINAL.PC.X12CCONNOR.123456"
+          ]
+        }
+      ],
+      "observations": [],
+      "next": "ch29_x0104"
+    },
+    "ch29_x0103": {
+      "id": "ch29_x0103",
+      "type": "scene",
+      "chapter": "29",
+      "character": "Connor",
+      "heading": "In the evidence room",
+      "description": "",
+      "dialogue": [
+        {
+          "speaker": "Connor",
+          "text": "Absurd…  He’d never choose that.  I need to think like Hank!",
+          "source_keys": [
+            "X1202C.BASEMENT.TERMINAL.PC.X12CCONNOR.HANKANDERSON"
+          ]
+        }
+      ],
+      "observations": [],
+      "next": "ch29_x0104"
+    },
+    "ch29_x0104": {
+      "id": "ch29_x0104",
+      "type": "choice",
+      "chapter": "29",
+      "character": "Connor",
+      "heading": "In the evidence room",
+      "description": "In the evidence room",
+      "options": [
+        {
+          "id": "option_0",
+          "label": "DATE OF BIRTH",
+          "next": "ch29_x0105",
+          "requirements_unverified": [],
+          "relation_hints": [],
+          "effects": {
+            "flags": {}
+          },
+          "requires": [
+            {
+              "not": {
+                "seen": "ch29_00104"
+              }
+            },
+            {
+              "not": {
+                "seen": "ch29_x0101"
+              }
+            }
+          ]
+        },
+        {
+          "id": "option_1",
+          "label": "123456",
+          "next": "ch29_x0106",
+          "requirements_unverified": [],
+          "relation_hints": [],
+          "effects": {
+            "flags": {}
+          },
+          "requires": [
+            {
+              "not": {
+                "seen": "ch29_00105"
+              }
+            },
+            {
+              "not": {
+                "seen": "ch29_x0102"
+              }
+            }
+          ]
+        },
+        {
+          "id": "option_2",
+          "label": "FUCKINGPASSWORD",
+          "next": "ch29_00106",
+          "requirements_unverified": [],
+          "relation_hints": [],
+          "effects": {
+            "flags": {}
+          }
+        },
+        {
+          "id": "option_3",
+          "label": "HANKANDERSON",
+          "next": "ch29_x0107",
+          "requirements_unverified": [],
+          "relation_hints": [],
+          "effects": {
+            "flags": {}
+          },
+          "requires": [
+            {
+              "not": {
+                "seen": "ch29_00107"
+              }
+            },
+            {
+              "not": {
+                "seen": "ch29_x0103"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "ch29_x0105": {
+      "id": "ch29_x0105",
+      "type": "scene",
+      "chapter": "29",
+      "character": "Connor",
+      "heading": "In the evidence room",
+      "description": "",
+      "dialogue": [
+        {
+          "speaker": "Connor",
+          "text": "Stupid idea…  It's not... “Hank-ish” enough.",
+          "source_keys": [
+            "X1202C.BASEMENT.TERMINAL.PC.X12CCONNOR.DATEBIRTH"
+          ]
+        }
+      ],
+      "observations": [],
+      "next": "ch29_x0108"
+    },
+    "ch29_x0106": {
+      "id": "ch29_x0106",
+      "type": "scene",
+      "chapter": "29",
+      "character": "Connor",
+      "heading": "In the evidence room",
+      "description": "",
+      "dialogue": [
+        {
+          "speaker": "Connor",
+          "text": "Ridiculous!..  No one would have a password like that…",
+          "source_keys": [
+            "X1202C.BASEMENT.TERMINAL.PC.X12CCONNOR.123456"
+          ]
+        }
+      ],
+      "observations": [],
+      "next": "ch29_x0108"
+    },
+    "ch29_x0107": {
+      "id": "ch29_x0107",
+      "type": "scene",
+      "chapter": "29",
+      "character": "Connor",
+      "heading": "In the evidence room",
+      "description": "",
+      "dialogue": [
+        {
+          "speaker": "Connor",
+          "text": "Absurd…  He’d never choose that.  I need to think like Hank!",
+          "source_keys": [
+            "X1202C.BASEMENT.TERMINAL.PC.X12CCONNOR.HANKANDERSON"
+          ]
+        }
+      ],
+      "observations": [],
+      "next": "ch29_x0108"
+    },
+    "ch29_x0108": {
+      "id": "ch29_x0108",
+      "type": "scene",
+      "chapter": "29",
+      "character": "Connor",
+      "heading": "In the evidence room",
+      "description": "Connor types the last password left: FUCKINGPASSWORD.",
+      "dialogue": [],
+      "observations": [],
+      "next": "ch29_00106"
     },
     "ch29_00109": {
       "id": "ch29_00109",
