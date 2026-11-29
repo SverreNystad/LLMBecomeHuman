@@ -137,7 +137,11 @@ Visitor Runs are kept on a PersistentVolumeClaim, separate from the Runs baked i
 - creates the claim `<release>-llm-become-human-visitor-runs` (`visitorRuns.persistence.size`, default `5Gi`, on the default StorageClass unless `storageClassName` is set; `existingClaim` uses a claim you made yourself);
 - mounts it at `/app/saved_runs/visitor-runs`, the Visitor Run folder under the dashboard's runs root (`--runs-dir /app/saved_runs`);
 - sets `podSecurityContext.fsGroup: 1000` so the non-root app user can write to it;
-- switches the Deployment to the `Recreate` strategy, so the old pod stops before the new one starts and two pods never share the volume. A redeploy therefore has a few seconds of downtime. The chart refuses to render with `replicaCount` above 1 or with autoscaling while the volume is on.
+- switches the Deployment to a rolling update (`maxSurge: 1`, `maxUnavailable: 0`): on a redeploy the new pod starts and serves while the old one drains, refusing new Visitor Runs and finishing the ones it plays, so both pods mount the volume for a while and the site never goes down;
+- gives the pod a termination grace period of `visitorRuns.drainSeconds` (14400 s, 4 hours): a Run the old pod still plays after that is cut off;
+- with a `ReadWriteOnce` volume (the default), pins the new pod to the old pod's node with a required pod affinity, since such a volume mounts on one node only. A `ReadWriteMany` volume needs no pinning; its storage must support file locks (`flock`), which publication decisions take. Setting your own `affinity` replaces the pinning.
+
+The chart refuses to render with `replicaCount` above 1 or with autoscaling while the volume is on. Check a change to the chart with `helm template llmbecomehuman ./k8s -f k8s/production_values.yaml` and look for the strategy, `terminationGracePeriodSeconds` and the affinity.
 
 `visitorRuns.allowOwnRuns: true` (on in `production_values.yaml`) starts the dashboard with `--allow-own-runs`, so visitors at llmbecomehuman.com can play their own Runs (ADR 0003). The chart refuses to render it without the volume. `docker-compose.yml` starts the local dashboard with the flag too.
 

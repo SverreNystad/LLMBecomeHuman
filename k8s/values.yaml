@@ -169,11 +169,16 @@ volumeMounts: []
 # Visitor Runs: a persistent volume mounted at the Visitor Run folder under the
 # dashboard's runs root (--runs-dir /app/saved_runs), so Visitor Runs survive redeploys.
 # It is separate from the Runs baked into the image (/app/saved_runs/runs).
-# When enabled, the Deployment uses the Recreate strategy so two pods never share the
-# volume, and the chart refuses to render with more than one replica or with autoscaling.
+# When enabled, a redeploy hands over: a rolling update starts the new pod while the old
+# one drains its Visitor Runs (for up to drainSeconds), so both pods share the volume for
+# a while. With ReadWriteOnce the new pod is scheduled on the old one's node to mount it;
+# ReadWriteMany needs no such pinning. The chart still refuses to render with more than
+# one replica or with autoscaling.
 visitorRuns:
   # Start the dashboard with --allow-own-runs (the Play your own Run form). Needs persistence.
   allowOwnRuns: false
+  # How long a draining pod may wait for its Visitor Runs to end (4 hours).
+  drainSeconds: 14400
   persistence:
     enabled: false
     mountPath: /app/saved_runs/visitor-runs

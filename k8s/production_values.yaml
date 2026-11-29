@@ -23,7 +23,8 @@ keel:
   pollSchedule: "@every 5m"
 
 # Visitor Runs live on a persistent volume so redeploys don't wipe them.
-# This switches the Deployment to the Recreate strategy (one pod on the volume at a time).
+# A redeploy hands over: the new pod serves while the old one finishes its Visitor Runs
+# (up to visitorRuns.drainSeconds, 4 hours), both on the volume meanwhile.
 # Visitors can play their own Runs with their own API keys (ADR 0003).
 visitorRuns:
   allowOwnRuns: true
