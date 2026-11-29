@@ -880,6 +880,11 @@ class Runner:
         api_key: str | None = None,
         show_relationships: bool = True,
     ):
+        if resume:
+            # A Run plays on to its end on the story it started with, saved in its
+            # folder, whatever the story file says now. Only a folder from before
+            # the snapshot was kept falls back to the given graph.
+            graph = RunFolder(Path(run_dir)).story_graph() or graph
         report = validate_graph(graph, strict=not allow_unverified)
         if not report["valid"]:
             raise ValueError(
