@@ -779,30 +779,44 @@ def validate_graph(graph: dict, strict: bool = False) -> dict:
     }
 
 
-def reasoning_settings(provider: str, model_id: str | None) -> dict:
-    """Constructor options that turn extended thinking off, or to its minimum.
+def _version(name: str, family: str) -> int | None:
+    """The major version after ``family-`` in a model name: 6 for gpt-6-luna."""
+    found = re.match(rf"^{family}-(\d+)", name)
+    return int(found.group(1)) if found else None
 
-    Parameter names match the installed LangChain integrations
-    (langchain-openai, langchain-anthropic, langchain-google-genai).
+
+def reasoning_settings(provider: str, model_id: str | None) -> dict:
+    """The lowest reasoning setting of a model, as recorded in the Run's settings.
+
+    Families match from a version onward, so a newer release gets a setting too.
+    Option names match the installed LangChain integrations (langchain-openai,
+    langchain-anthropic, langchain-google-genai), which receive them as constructor
+    options. ``{"always_reasons": True}`` marks a model with no switch that always
+    reasons: it is recorded only, never sent (see :func:`client_reasoning_options`).
     """
     name = (model_id or "").lower().split("/")[-1]
     if provider == "openai":
-        if not re.match(r"^(o\d|gpt-5)", name):
+        gpt = _version(name, "gpt")
+        if not (re.match(r"^o\d", name) or (gpt is not None and gpt >= 5)):
             return {}  # Non-reasoning models reject reasoning_effort.
-        # gpt-5 accepts "minimal"; later gpt-5.x and o-series bottom out at "low".
+        # The gpt-5 family accepts "minimal"; gpt-5.x, later and o-series bottom out at "low".
         return {
             "reasoning_effort": "minimal" if re.match(r"^gpt-5(-|$)", name) else "low"
         }
     if provider == "anthropic":
-        if re.search(r"opus-5[-.]5", name):
-            # Thinking cannot be disabled on Opus 5.5; use its lowest effort.
-            return {"reasoning_effort": "low"}
-        if re.search(r"(opus|sonnet)-5", name):
-            # Adaptive thinking is on by default for Opus 5 / Sonnet 5.
+        claude = re.match(r"^claude-[a-z]+-(\d+)(?:-(\d+))?", name)
+        major = int(claude.group(1)) if claude else 0
+        if major < 5:
+            return {}  # Older Claude models only think when asked to.
+        if re.match(r"^claude-(opus-5|sonnet-5|haiku-5-5)$", name):
+            # Thinking is on by default and can be disabled on these.
             return {"thinking": {"type": "disabled"}}
-        return {}  # Older Claude models only think when asked to.
+        # Opus 5.5, Sonnet 5.5 and Fable reject disabled thinking; for releases
+        # not yet known, the lowest effort is the setting every Claude 5 accepts.
+        return {"reasoning_effort": "low"}
     if provider == "google":
-        if re.search(r"gemini-[3-9]", name):
+        gemini = _version(name, "gemini")
+        if gemini is not None and gemini >= 3:
             return {"thinking_level": "low"}  # Gemini 3+ cannot disable thinking.
         if "2.5-pro" in name:
             return {"thinking_budget": 128}  # Lowest budget Gemini 2.5 Pro accepts.
@@ -810,11 +824,26 @@ def reasoning_settings(provider: str, model_id: str | None) -> dict:
     if provider == "openrouter":
         # OpenRouter's unified reasoning control; non-reasoning models ignore it.
         return {"extra_body": {"reasoning": {"effort": "low"}}}
-    if provider == "xai" and name.startswith("grok-3-mini"):
-        return {"reasoning_effort": "low"}
-    # Other xai, deepseek and mistral models expose no switch: their reasoning
-    # models always reason and their chat models never do.
+    if provider == "xai":
+        if name.startswith("grok-3-mini"):
+            return {"reasoning_effort": "low"}
+        grok = _version(name, "grok")
+        if grok is not None and grok >= 4 and "non-reasoning" not in name:
+            # Grok 4 and later reasoning models have no switch.
+            return {"always_reasons": True}
+        return {}
+    if provider == "deepseek" and ("reasoner" in name or re.search(r"(^|-)r\d", name)):
+        return {"always_reasons": True}
+    if provider == "mistral" and name.startswith("magistral"):
+        return {"always_reasons": True}
+    # Other deepseek and mistral models are chat models that never reason.
     return {}
+
+
+def client_reasoning_options(provider: str, model_id: str | None) -> dict:
+    """The part of :func:`reasoning_settings` a model client is built with."""
+    settings = reasoning_settings(provider, model_id)
+    return {k: v for k, v in settings.items() if k != "always_reasons"}
 
 
 # Services with OpenAI-compatible chat endpoints: (base URL, API key environment variable).
@@ -840,8 +869,8 @@ def create_model(
     keys can play at once.
 
     Every backend gets a hard output-token limit and the lowest reasoning setting
-    from :func:`reasoning_settings`. The clients' own retries are turned off: the
-    Runner retries provider errors itself, with one predictable backoff for every
+    from :func:`client_reasoning_options`. The clients' own retries are turned off:
+    the Runner retries provider errors itself, with one predictable backoff for every
     provider. Compatible API clients are deliberately
     explicit; a model API may still reject tool/structured output requests if that
     individual model lacks support.
@@ -861,7 +890,7 @@ def create_model(
             max_tokens=max_tokens,
             max_retries=0,
             **key_option,
-            **reasoning_settings(provider, chosen_model),
+            **client_reasoning_options(provider, chosen_model),
         )
     if provider == "google":
         try:
@@ -880,7 +909,7 @@ def create_model(
             max_retries=1,  # This client counts attempts: one, without retries.
             **({"google_api_key": api_key} if api_key else {}),
             **options,
-            **reasoning_settings(provider, chosen_model),
+            **client_reasoning_options(provider, chosen_model),
         )
     if provider in COMPATIBLE_PROVIDERS:
         from langchain_openai import ChatOpenAI
@@ -898,7 +927,7 @@ def create_model(
             temperature=temperature,
             max_tokens=max_tokens,
             max_retries=0,
-            **reasoning_settings(provider, chosen_model),
+            **client_reasoning_options(provider, chosen_model),
         )
     raise ValueError(f"Unsupported provider {provider}")
 
