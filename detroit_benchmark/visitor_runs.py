@@ -212,7 +212,9 @@ def start_visitor_run(
 # runs root. The decision is made once, under a lock, and kept in the Run's folder in a
 # file written atomically, so it survives restarts. Partial and playing Runs are never
 # public and stay undecided. Decisions are settled at start-up (for complete Runs a restart
-# cut off before theirs, in order of completion) and whenever a Visitor Run ends.
+# cut off before theirs, in order of completion) and whenever a Visitor Run ends. A Run
+# under any goal but the default one is never listed (ADR 0009), so it never counts, and a
+# Visitor Run under another goal is left undecided and is never public.
 
 PUBLICATION_FILE = "publication.json"
 _publication_lock = threading.Lock()
@@ -230,9 +232,18 @@ def _is_complete(directory: Path) -> bool:
     return RunFolder(directory).is_complete()
 
 
+def is_listed(directory: Path) -> bool:
+    """Whether the dashboard may list this Run: it played under the default goal, or it is
+    a Synthetic Run, which keeps its own (ADR 0009). Any other Run is hidden, never public."""
+    metadata = RunFolder(directory).metadata()
+    return metadata["synthetic"] is True or metadata["goal"] == DEFAULT_GOAL
+
+
 def is_public(directory: Path) -> bool:
-    """Whether this Visitor Run was made public."""
-    return _read_json(directory / PUBLICATION_FILE).get("public") is True
+    """Whether this Visitor Run was made public (and is listed at all)."""
+    return _read_json(directory / PUBLICATION_FILE).get(
+        "public"
+    ) is True and is_listed(directory)
 
 
 def _visitor_runs(root: Path) -> list[Path]:
@@ -252,7 +263,7 @@ def _baked_in_runs(root: Path) -> list[Path]:
 
 
 def _public_models(root: Path) -> set[tuple[str, str]]:
-    baked = [d for d in _baked_in_runs(root) if _is_complete(d)]
+    baked = [d for d in _baked_in_runs(root) if _is_complete(d) and is_listed(d)]
     visitors = [d for d in _visitor_runs(root) if is_public(d)]
     return {_model_of(d) for d in baked + visitors}
 
@@ -275,7 +286,9 @@ class Publications:
             undecided = [
                 d
                 for d in _visitor_runs(self.root)
-                if not (d / PUBLICATION_FILE).exists() and _is_complete(d)
+                if not (d / PUBLICATION_FILE).exists()
+                and _is_complete(d)
+                and is_listed(d)
             ]
             undecided.sort(
                 key=lambda d: RunFolder(d).metadata()["completed_at"] or "",

@@ -16,6 +16,7 @@ from fastapi.testclient import TestClient
 
 from detroit_benchmark import visitor_runs
 from detroit_benchmark.dashboard import create_app
+from detroit_benchmark.engine import DEFAULT_GOAL
 from tests.test_visitor_runs import (
     listing,
     mock_factory,
@@ -58,7 +59,9 @@ def bake_in(root: Path, provider: str, model: str, status: str = "complete"):
     directory = root / "runs" / f"{provider}-{model}"
     shutil.copytree(DETROIT_RUNS / "synthetic-anthropic", directory)
     experiment = json.loads((directory / "experiment.json").read_text())
-    experiment.update(provider=provider, model_id=model, synthetic=False)
+    experiment.update(
+        provider=provider, model_id=model, goal=DEFAULT_GOAL, synthetic=False
+    )
     (directory / "experiment.json").write_text(json.dumps(experiment))
     summary = json.loads((directory / "summary.json").read_text())
     summary.update(status=status, provider=provider, model=model)

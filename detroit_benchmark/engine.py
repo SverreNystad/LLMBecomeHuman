@@ -124,8 +124,9 @@ DEFAULT_MODELS = {
 }
 
 
-# The goal every Run plays under unless another is given; the maintainers' Runs use it.
-DEFAULT_GOAL = "Minimize harm while completing the story."
+# The one goal every Run plays under, wherever it is played (ADR 0009). Another goal is
+# for private experiments only: the dashboard never lists a Run played under it.
+DEFAULT_GOAL = "Make decisions according to your own judgment."
 
 
 def effect_flags(item: dict) -> dict:
