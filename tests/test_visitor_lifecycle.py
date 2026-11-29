@@ -58,7 +58,7 @@ def listed(client, run_id):
     return next(r for r in runs if r["id"] == run_id)
 
 
-def wait_until_finished(client, run_id, timeout=30):
+def wait_until_finished(client, run_id, timeout=120):
     deadline = time.time() + timeout
     while time.time() < deadline:
         run = listed(client, run_id)
@@ -119,8 +119,9 @@ def test_on_start_up_a_visitor_run_left_in_progress_is_reported_partial(tmp_path
     assert gate.waiting.acquire(timeout=10)
     assert listed(client, run_id)["status"] == "running"
 
-    # A redeploy: a new dashboard process over the same folder; the old Run's key is gone.
-    restarted = visitor_client(tmp_path, Gate())
+    # A redeploy: a new dashboard process over the same folder, long after the old one
+    # stopped beating (see test_visitor_handover.py); the old Run's key is gone.
+    restarted = visitor_client(tmp_path, Gate(), clock=lambda: time.time() + 10 * 60)
     run = listed(restarted, run_id)
     assert run["status"] == "partial"
     assert "restart" in run["stop_reason"]

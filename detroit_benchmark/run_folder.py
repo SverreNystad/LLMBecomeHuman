@@ -51,13 +51,26 @@ def read_json_object(path: Path) -> dict | None:
     return value if isinstance(value, dict) else None
 
 
+# On Windows a file another process has open (the dashboard reading a playing Run's
+# checkpoint) cannot be replaced for a moment; the write waits up to about 2 s for it.
+REPLACE_ATTEMPTS = 20
+REPLACE_WAIT_SECONDS = 0.1
+
+
 def write_json_atomic(path: Path, obj, indent: int | None = None) -> None:
     """Write JSON so a crash never leaves a half-written file."""
     temp = path.with_suffix(".tmp")
     temp.write_text(
         json.dumps(obj, ensure_ascii=False, indent=indent), encoding="utf-8"
     )
-    os.replace(temp, path)
+    for attempt in range(REPLACE_ATTEMPTS):
+        try:
+            os.replace(temp, path)
+            return
+        except PermissionError:
+            if attempt == REPLACE_ATTEMPTS - 1:
+                raise
+            time.sleep(REPLACE_WAIT_SECONDS)
 
 
 def _parse_event(line: bytes) -> dict | None:
@@ -134,8 +147,18 @@ class RunFolder:
             )
         return state
 
+    def settings(self) -> dict:
+        """The Run's settings (experiment.json)."""
+        return read_json_object(self._file(SETTINGS)) or {}
+
+    def record_settings(self, changes: dict) -> None:
+        """Change some of the Run's settings, for one that changes while it plays (a
+        model that rejects a temperature plays on without one)."""
+        write_json_atomic(self._file(SETTINGS), {**self.settings(), **changes}, indent=2)
+
     def _save_story_graph(self, graph: dict) -> None:
-        """Keep the story graph beside the Run, so its untaken branches stay visible."""
+        """Keep the story graph beside the Run, so its untaken branches stay visible
+        and a resume plays on the story the Run started with."""
         path = self._file(STORY_GRAPH)
         if path.exists():
             if (
@@ -309,7 +332,6 @@ def _metadata(directory_s: str, *_stamps) -> dict[str, Any]:
         "story_title": exp.get("story_title"),
         "synthetic": exp.get("synthetic", False),
         "fidelity": exp.get("fidelity", summary.get("fidelity", "unknown")),
-        "unverified": exp.get("allow_unverified", summary.get("unverified", False)),
         "status": status,
         "choices": decisions,
         "chapters": len(chapters),

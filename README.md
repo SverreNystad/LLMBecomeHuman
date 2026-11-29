@@ -36,12 +36,12 @@ Open **http://localhost:8000** to see the saved Runs in `runs/`. To browse the w
 With an API key in `.env` for the provider you'll use (see [Prerequisites](#prerequisites)):
 
 ```bash
-docker compose run --rm runner play /app/data/detroit-unverified.json \
-  --provider anthropic --model claude-sonnet-4-5 \
-  --run-dir /app/runs/detroit-claude-01 --allow-unverified
+docker compose run --rm runner play /app/data/detroit.json \
+  --provider anthropic --model claude-haiku-5-5 \
+  --run-dir /app/runs/anthropic-claude-haiku-5-5
 ```
 
-`--provider mock` plays for free, always picking the first option. Give each Run its own `--run-dir`; `--resume` continues an interrupted one and `--goal "..."` changes its goal. New Runs appear in the dashboard while they play.
+`--provider mock` plays for free, always picking the first option. A Run goes in `runs/<provider>-<model>`, with any `/` or `:` in the model id written as `-` (`openrouter-meta-llama-llama-5-70b-free` for `meta-llama/llama-5-70b:free`), and `runs/` keeps one Run per exact provider and model id, every one under the default goal; `tests/test_committed_runs.py` checks this. To replace a committed Run, commit the new one in the old folder's place. `--resume` continues an interrupted one on the story saved in its folder (so a changed story file, after a `git pull` say, never blocks it). Every Run plays under the same goal, *"Make decisions according to your own judgment."*, so that all Runs can be compared; `--goal "..."` plays under another one for a private experiment, and such a Run is never listed in the dashboard. New Runs appear in the dashboard while they play.
 
 ## Run the tests
 

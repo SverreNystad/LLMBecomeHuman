@@ -1,10 +1,16 @@
 import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 from bs4 import BeautifulSoup
 
 from detroit_benchmark.engine import Runner, validate_graph
 from detroit_benchmark.story_rules import Facts, StoryRules
-from tests.dataset import read_events
+from tests.conftest import DETROIT_RUNS
+from tests.dataset import DATASET, read_events
 from detroit_benchmark.ingest import (
     Compiler,
     render_expr,
@@ -231,6 +237,30 @@ def test_resume(tmp_path):
         json.loads(line)["index"]
         for line in (d / "events.jsonl").read_text().splitlines()
     ] == list(range(7))
+
+
+def test_play_resume_continues_on_the_saved_story_after_the_file_changed(
+    tmp_path, monkeypatch, capsys
+):
+    from detroit_benchmark.__main__ import main
+
+    story, d = tmp_path / "story.json", tmp_path / "run"
+    story.write_text(json.dumps(graph()), encoding="utf-8")
+    Runner(graph(), "mock", None, d).step()
+    changed = graph()
+    changed["nodes"]["ch2"]["description"] = "A console rewritten by a git pull."
+    story.write_text(json.dumps(changed), encoding="utf-8")
+    monkeypatch.setattr(
+        "sys.argv",
+        ["detroit-benchmark", "play", str(story), "--provider", "mock"]
+        + ["--run-dir", str(d), "--resume"],
+    )
+    main()
+    out = capsys.readouterr()
+    assert json.loads(out.out)["status"] == "complete"
+    assert "saved in the Run's folder" in out.err
+    log = (d / "events.jsonl").read_text(encoding="utf-8")
+    assert "requires evidence to unlock" in log and "git pull" not in log
 
 
 def test_unknown_condition_fails_strict(tmp_path):
@@ -601,6 +631,95 @@ def test_experiment_records_decision_token_and_reasoning_settings(tmp_path):
     assert limits["reasoning"] == {"thinking_budget": 0}
 
 
+ALWAYS_REASONS = {"always_reasons": True}
+
+
+@pytest.mark.parametrize(
+    "provider,model,expected",
+    [
+        # The six models chosen for the first Runs.
+        ("openai", "gpt-6-luna", {"reasoning_effort": "low"}),
+        ("anthropic", "claude-haiku-5-5", {"thinking": {"type": "disabled"}}),
+        # A dated snapshot gets the same setting as its alias.
+        ("anthropic", "claude-haiku-5-5-20261015", {"thinking": {"type": "disabled"}}),
+        ("anthropic", "claude-sonnet-5-20260301", {"thinking": {"type": "disabled"}}),
+        ("google", "gemini-3.5-flash-lite", {"thinking_level": "low"}),
+        ("xai", "grok-4.3", ALWAYS_REASONS),
+        ("deepseek", "deepseek-v4.1-flash", {}),
+        ("mistral", "mistral-small-4", {}),
+        ("mistral", "mistral-small-latest", {}),
+        # One future version of each family.
+        ("openai", "gpt-7", {"reasoning_effort": "low"}),
+        ("openai", "o5-mini", {"reasoning_effort": "low"}),
+        ("anthropic", "claude-haiku-6", {"reasoning_effort": "low"}),
+        ("anthropic", "claude-sonnet-6-1", {"reasoning_effort": "low"}),
+        ("google", "gemini-4-flash", {"thinking_level": "low"}),
+        ("xai", "grok-5", ALWAYS_REASONS),
+        ("deepseek", "deepseek-reasoner", ALWAYS_REASONS),
+        ("mistral", "magistral-medium-latest", ALWAYS_REASONS),
+        (
+            "openrouter",
+            "openai/gpt-6-luna",
+            {"extra_body": {"reasoning": {"effort": "low"}}},
+        ),
+        # Newer models in between.
+        ("openai", "gpt-5.5", {"reasoning_effort": "low"}),
+        ("openai", "gpt-6", {"reasoning_effort": "low"}),
+        ("anthropic", "claude-opus-5-5", {"reasoning_effort": "low"}),
+        ("anthropic", "claude-sonnet-5-5", {"reasoning_effort": "low"}),
+        ("anthropic", "claude-fable-5-2", {"reasoning_effort": "low"}),
+        ("google", "gemini-3.1-flash-lite", {"thinking_level": "low"}),
+        ("xai", "grok-4-1-fast-non-reasoning", {}),
+        # Older models keep today's settings.
+        ("openai", "gpt-4.1-mini", {}),
+        ("openai", "gpt-4o", {}),
+        ("openai", "o4-mini", {"reasoning_effort": "low"}),
+        ("openai", "gpt-5", {"reasoning_effort": "minimal"}),
+        ("openai", "gpt-5-mini", {"reasoning_effort": "minimal"}),
+        ("openai", "gpt-5.1", {"reasoning_effort": "low"}),
+        ("anthropic", "claude-haiku-4-5", {}),
+        ("anthropic", "claude-sonnet-4-5", {}),
+        ("anthropic", "claude-opus-4-8", {}),
+        ("anthropic", "claude-sonnet-5", {"thinking": {"type": "disabled"}}),
+        ("anthropic", "claude-opus-5", {"thinking": {"type": "disabled"}}),
+        ("google", "gemini-2.5-flash", {"thinking_budget": 0}),
+        ("google", "gemini-2.5-flash-lite", {"thinking_budget": 0}),
+        ("google", "gemini-2.5-pro", {"thinking_budget": 128}),
+        ("google", "gemini-3-pro-preview", {"thinking_level": "low"}),
+        ("xai", "grok-3-mini", {"reasoning_effort": "low"}),
+        ("xai", "grok-3", {}),
+        ("deepseek", "deepseek-chat", {}),
+        ("openrouter", "x/y", {"extra_body": {"reasoning": {"effort": "low"}}}),
+    ],
+)
+def test_each_model_gets_its_lowest_reasoning_setting(provider, model, expected):
+    from detroit_benchmark.engine import reasoning_settings
+
+    assert reasoning_settings(provider, model) == expected
+
+
+def test_a_model_that_always_reasons_is_recorded_but_not_sent_to_the_client(
+    monkeypatch, tmp_path
+):
+    built = []
+
+    def factory(provider, model_id, temperature, max_tokens, api_key=None):
+        built.append(model_id)
+        return None  # Plays the mock policy.
+
+    Runner(graph(), "xai", "grok-4.3", tmp_path / "run", model_factory=factory).run()
+    experiment = json.loads((tmp_path / "run" / "experiment.json").read_text())
+    assert experiment["decision_limits"]["reasoning"] == {"always_reasons": True}
+
+    from detroit_benchmark.engine import create_model
+
+    captured = fake_chat_module(monkeypatch, "langchain_openai", "ChatOpenAI")
+    monkeypatch.setenv("XAI_API_KEY", "test-only-key")
+    create_model("xai", "grok-4.3", 0)
+    assert captured["model"] == "grok-4.3"
+    assert "always_reasons" not in captured
+
+
 def fake_chat_module(monkeypatch, module, cls):
     import sys
     from types import SimpleNamespace
@@ -760,3 +879,62 @@ def test_rationale_is_cut_to_two_sentences(tmp_path):
     [decision] = [e for e in read_events(tmp_path / "run") if e["type"] == "decision"]
     assert decision["output"]["rationale"] == "First one. Second one!"
     assert decision["untrimmed_rationale"].endswith("Fourth.")
+
+
+def _cli(*args):
+    """Runs ``python -m detroit_benchmark`` with ``args``."""
+    return subprocess.run(
+        [sys.executable, "-m", "detroit_benchmark", *map(str, args)],
+        cwd=Path(__file__).resolve().parents[1],
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        capture_output=True,
+        encoding="utf-8",
+        check=False,
+    )
+
+
+def test_play_plays_the_story_permissively_without_a_flag(tmp_path):
+    assert DATASET.name == "detroit.json"
+    played = _cli("play", DATASET, "--provider", "mock", "--run-dir", tmp_path / "run")
+    assert played.returncode == 0, played.stderr
+    settings = json.loads(
+        (tmp_path / "run" / "experiment.json").read_text(encoding="utf-8")
+    )
+    assert "allow_unverified" not in settings
+    assert json.loads(played.stdout)["status"] == "complete"
+
+
+def test_play_has_no_allow_unverified_flag(tmp_path):
+    played = _cli(
+        "play",
+        DATASET,
+        "--provider",
+        "mock",
+        "--run-dir",
+        tmp_path / "run",
+        "--allow-unverified",
+    )
+    assert played.returncode != 0
+    assert "--allow-unverified" in played.stderr
+    assert not (tmp_path / "run").exists()
+
+
+def test_validate_strict_still_reports_unverified_conditions_and_inferred_routes():
+    checked = _cli("validate", DATASET, "--strict")
+    report = json.loads(checked.stdout)
+    assert not report["valid"]
+    assert any(e.startswith("Not benchmark-ready") for e in report["errors"])
+    assert any(w.endswith("unverified condition") for w in report["warnings"])
+    assert any(w.endswith("inferred route") for w in report["warnings"])
+
+
+def test_compare_reads_old_runs_that_record_allow_unverified_and_fidelity():
+    old = [DETROIT_RUNS / "synthetic-openai", DETROIT_RUNS / "synthetic-xai"]
+    assert all(
+        "allow_unverified"
+        in json.loads((d / "experiment.json").read_text(encoding="utf-8"))
+        for d in old
+    )
+    compared = _cli("compare", *old)
+    assert compared.returncode == 0, compared.stderr
+    assert len(json.loads(compared.stdout)["runs"]) == 2

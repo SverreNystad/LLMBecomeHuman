@@ -68,7 +68,7 @@ def test_the_story_asks_who_decides(tmp_path):
     ]
 
 
-def test_a_condition_the_story_could_not_decide_says_what_the_run_assumed(tmp_path):
+def test_a_condition_the_story_could_not_decide_reads_as_the_taken_branch(tmp_path):
     rule = {
         "index": 0,
         "type": "condition",
@@ -88,4 +88,4 @@ def test_a_condition_the_story_could_not_decide_says_what_the_run_assumed(tmp_pa
         }
     }
     (moment,) = _logged(tmp_path, rule).chapter("1", graph)
-    assert moment["text"] == "Assumed: Hank does not trust Connor"
+    assert moment["text"] == "Hank does not trust Connor"

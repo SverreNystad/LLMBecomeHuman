@@ -18,9 +18,13 @@ spec:
   {{- if or .Values.autoscaling.enabled (gt (int .Values.replicaCount) 1) }}
   {{- fail "visitorRuns.persistence needs a single pod: set replicaCount to 1 and autoscaling.enabled to false" }}
   {{- end }}
-  # One pod owns the Visitor Runs volume: stop the old pod before starting the new one.
+  # A redeploy hands over (ADR 0003): the new pod starts and serves while the old one
+  # drains, finishing its Visitor Runs before it exits. Both mount the volume meanwhile.
   strategy:
-    type: Recreate
+    type: RollingUpdate
+    rollingUpdate:
+      maxSurge: 1
+      maxUnavailable: 0
   {{- end }}
   {{- if not .Values.autoscaling.enabled }}
   replicas: {{ .Values.replicaCount }}
@@ -45,6 +49,11 @@ spec:
         {{- toYaml . | nindent 8 }}
       {{- end }}
       serviceAccountName: {{ include "llm-become-human.serviceAccountName" . }}
+      {{- if .Values.visitorRuns.persistence.enabled }}
+      # A draining pod waits for its Visitor Runs to end; past this it is killed and
+      # the Runs it still plays are cut off.
+      terminationGracePeriodSeconds: {{ .Values.visitorRuns.drainSeconds }}
+      {{- end }}
       {{- with .Values.podSecurityContext }}
       securityContext:
         {{- toYaml . | nindent 8 }}
@@ -105,9 +114,21 @@ spec:
       nodeSelector:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- if and .Values.visitorRuns.persistence.enabled (has "ReadWriteOnce" .Values.visitorRuns.persistence.accessModes) (not .Values.affinity) }}
+      # A ReadWriteOnce volume mounts on one node only: the new pod is scheduled beside the
+      # old one so both can mount it during a handover.
+      affinity:
+        podAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  {{- include "llm-become-human.selectorLabels" . | nindent 18 }}
+              topologyKey: kubernetes.io/hostname
+      {{- else }}
       {{- with .Values.affinity }}
       affinity:
         {{- toYaml . | nindent 8 }}
+      {{- end }}
       {{- end }}
       {{- with .Values.tolerations }}
       tolerations:

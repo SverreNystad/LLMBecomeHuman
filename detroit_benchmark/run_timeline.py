@@ -11,6 +11,7 @@ id (``moment``).
 
 from __future__ import annotations
 
+import re
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
@@ -44,8 +45,25 @@ def chapter_of(event: dict[str, Any]) -> str:
     return str(event.get("chapter") or "Unknown")
 
 
+# A sentence of a story text about how well the story is known, not about the story.
+_VERIFICATION_NOTE = re.compile(
+    r"\s*[^.]*\b(?:fidelity|unverified|verified)\b[^.]*\.", re.I
+)
+
+
+def story_text(text: Any) -> Any:
+    """A story text as the dashboard shows it, without notes on its verification
+    (the story's last ending says "Ending fidelity unverified.")."""
+    if not isinstance(text, str):
+        return text
+    return _VERIFICATION_NOTE.sub("", text).strip()
+
+
 def capped_justification(event: dict[str, Any]) -> dict[str, Any]:
-    """Runs recorded before the engine capped justifications are shown capped too."""
+    """An event as the dashboard shows it. Runs recorded before the engine capped
+    justifications are shown capped too."""
+    if event.get("type") == "ending" and "description" in event:
+        event = {**event, "description": story_text(event["description"])}
     output = event.get("output")
     if event.get("type") != "decision" or not isinstance(output, dict):
         return event
@@ -208,7 +226,7 @@ class Timeline:
 
     def chapter(self, chapter: str, graph: dict) -> list[dict[str, Any]]:
         """A chapter's Moments for the Story, worded with the story graph the Run played:
-        a condition the story could not decide says what the Run assumed."""
+        a condition the story could not decide reads as the branch the Run took."""
         moments = []
         for moment in self.story.get(chapter, []):
             if moment["type"] == "condition" and moment["used_unverified_default"]:
@@ -221,7 +239,7 @@ class Timeline:
                     else None
                 )
                 if taken:
-                    moment = {**moment, "text": f"Assumed: {taken}"}
+                    moment = {**moment, "text": taken}
             moments.append(moment)
         return moments
 

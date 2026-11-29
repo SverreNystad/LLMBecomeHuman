@@ -15,6 +15,7 @@ import threading
 import pytest
 
 from detroit_benchmark.dashboard import create_app
+from detroit_benchmark.engine import DEFAULT_GOAL
 from detroit_benchmark.visitor_runs import ProviderAuthError, ProviderUnreachable
 from tests.test_visitor_models_estimate import CountingModel
 from tests.conftest import DETROIT_RUNS
@@ -73,7 +74,10 @@ def form_dashboard(tmp_path, model):
     public = root / "public-gpt-beta"
     shutil.copytree(DETROIT_RUNS / "synthetic-anthropic", public)
     for name, fields in (
-        ("experiment.json", {"provider": "openai", "model_id": "gpt-beta"}),
+        (
+            "experiment.json",
+            {"provider": "openai", "model_id": "gpt-beta", "goal": DEFAULT_GOAL},
+        ),
         ("summary.json", {"provider": "openai", "model": "gpt-beta"}),
     ):
         data = json.loads((public / name).read_text(encoding="utf-8"))

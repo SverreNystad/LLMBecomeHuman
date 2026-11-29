@@ -3,16 +3,19 @@
 from __future__ import annotations
 import argparse
 import json
+import sys
 from pathlib import Path
 from .ingest import apply_overrides, compile_from_repo
 from .engine import (
+    DEFAULT_GOAL,
     DEFAULT_MEMORY_MAX_CHARS,
     DEFAULT_MODELS,
+    ProviderUnavailable,
     Runner,
     read_json,
     validate_graph,
 )
-from .run_folder import RunFolder
+from .run_folder import RunFolder, canonical_hash
 
 
 def main():
@@ -34,23 +37,24 @@ def main():
     play = sub.add_parser(
         "play", help="Run, log, and checkpoint a complete narrative playthrough"
     )
-    play.add_argument("graph", type=Path)
+    play.add_argument(
+        "graph",
+        type=Path,
+        help="Story graph to play; --resume plays on the copy saved in the Run's folder",
+    )
     play.add_argument(
         "--provider",
         choices=list(DEFAULT_MODELS),
         required=True,
     )
     play.add_argument("--model")
-    play.add_argument(
-        "--goal", default="Make decisions according to your own judgment."
-    )
+    play.add_argument("--goal", default=DEFAULT_GOAL)
     play.add_argument("--run-dir", type=Path, required=True)
     play.add_argument(
-        "--allow-unverified",
+        "--resume",
         action="store_true",
-        help="EXPLORATORY ONLY: assume unknown conditions/final routes; not valid for scientific scoring",
+        help="Continue the Run in --run-dir on the story it started with",
     )
-    play.add_argument("--resume", action="store_true")
     play.add_argument("--max-steps", type=int, default=30000)
     play.add_argument("--max-prompt-chars", type=int, default=350000)
     play.add_argument(
@@ -97,16 +101,41 @@ def main():
         import uvicorn
         from .dashboard import create_app
 
-        print(f"Open http://{args.host}:{args.port} to view the benchmark dashboard")
-        uvicorn.run(
-            create_app(
-                args.runs_dir,
-                args.images_dir,
-                allow_own_runs=args.allow_own_runs,
-            ),
-            host=args.host,
-            port=args.port,
+        app = create_app(
+            args.runs_dir,
+            args.images_dir,
+            allow_own_runs=args.allow_own_runs,
         )
+        playing = app.state.playing_runs
+
+        class DrainingServer(uvicorn.Server):
+            """On SIGTERM (a redeploy) or Ctrl-C the app starts no new Visitor Runs at
+            once, and the shutdown waits until those playing have ended. A second
+            signal stops waiting. Kubernetes kills the process at the end of its grace
+            period whatever is still playing."""
+
+            def handle_exit(self, sig, frame):
+                if self.should_exit:
+                    playing.abandon()
+                else:
+                    playing.drain()
+                    print(
+                        "Shutting down once the Visitor Runs playing have ended"
+                        " (press Ctrl-C again to stop them now)"
+                    )
+                super().handle_exit(sig, frame)
+
+        print(f"Open http://{args.host}:{args.port} to view the benchmark dashboard")
+        DrainingServer(
+            uvicorn.Config(
+                app,
+                host=args.host,
+                port=args.port,
+                # No time limit on the graceful shutdown: the app's own shutdown waits for
+                # its Visitor Runs, and the pod's grace period bounds the wait.
+                timeout_graceful_shutdown=None,
+            )
+        ).run()
     elif args.command == "ingest":
         graph = compile_from_repo(args.repo)
         if args.overrides:
@@ -131,13 +160,24 @@ def main():
         if not result["valid"]:
             raise SystemExit(1)
     elif args.command == "play":
+        graph = read_json(args.graph)
+        if args.resume:
+            saved = RunFolder(args.run_dir).story_graph()
+            if saved is not None and canonical_hash(saved) != canonical_hash(graph):
+                print(
+                    f"Note: {args.graph} has changed since this Run started; "
+                    "it plays on the story saved in the Run's folder.",
+                    file=sys.stderr,
+                )
         run = Runner(
-            graph=read_json(args.graph),
+            graph=graph,
             provider=args.provider,
             model_id=args.model,
             run_dir=args.run_dir,
             goal=args.goal,
-            allow_unverified=args.allow_unverified,
+            # Plays as Visitor Runs do: a condition the story cannot decide takes
+            # its default branch.
+            allow_unverified=True,
             initial_flags=read_json(args.initial_flags) if args.initial_flags else None,
             max_steps=args.max_steps,
             max_prompt_chars=args.max_prompt_chars,
@@ -146,7 +186,14 @@ def main():
             resume=args.resume,
             show_relationships=not args.hide_relationships,
         )
-        print(json.dumps(run.run(), indent=2, ensure_ascii=False))
+        try:
+            summary = run.run()
+        except ProviderUnavailable as exc:
+            # The checkpoint is intact: playing again with --resume continues the Run.
+            raise SystemExit(
+                f"{exc}\nContinue the Run with the same command plus --resume."
+            )
+        print(json.dumps(summary, indent=2, ensure_ascii=False))
     elif args.command == "compare":
         results = []
         for d in args.run_dirs:

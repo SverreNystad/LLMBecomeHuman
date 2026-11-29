@@ -14,12 +14,13 @@ import httpx
 import pytest
 
 from detroit_benchmark.dashboard import create_app
-from detroit_benchmark.engine import create_model
+from detroit_benchmark.engine import DEFAULT_GOAL, create_model
 from tests.test_visitor_runs_browser import open_form, serve
 from tests.conftest import DETROIT_RUNS
 
 STORY = DETROIT_RUNS / "synthetic-anthropic" / "story-graph.json"
 WARNING = "A public Run of this model already exists. Yours will be saved but only you will see it."
+REPLACE_NOTE = "A public Run of this model already exists. If yours completes, it takes its place."
 
 
 def mock_factory(provider, model_id, temperature=0, max_tokens=400, api_key=None):
@@ -34,7 +35,9 @@ def publishing_dashboard(tmp_path):
     baked = root / "maintainers" / "gpt-baked-1"
     shutil.copytree(DETROIT_RUNS / "synthetic-anthropic", baked)
     experiment = json.loads((baked / "experiment.json").read_text())
-    experiment.update(provider="openai", model_id="gpt-baked-1", synthetic=False)
+    experiment.update(
+        provider="openai", model_id="gpt-baked-1", goal=DEFAULT_GOAL, synthetic=False
+    )
     (baked / "experiment.json").write_text(json.dumps(experiment))
     app = create_app(
         root,
@@ -117,4 +120,6 @@ def test_a_public_visitor_run_is_listed_for_everyone_like_any_other_run(
     page.locator("#visitorRunProvider").select_option("openai")
     page.locator("#visitorRunModel").fill("gpt-first-1")
     page.locator("#visitorRunWarning").wait_for()
+    # A public Visitor Run is replaced by the next one of its model that completes.
+    assert page.locator("#visitorRunWarning").inner_text() == REPLACE_NOTE
     assert page.errors == []

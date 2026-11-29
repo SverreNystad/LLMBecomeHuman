@@ -687,7 +687,6 @@ ENDINGS: dict[str, tuple[Ending, ...]] = {
 }
 
 HEADLINES = 3
-NOTE = "Outcomes come from this Run's recorded route, which is not verified game data."
 
 
 def route_question(flag: str) -> str | None:
@@ -906,5 +905,4 @@ def ending_summary(
         "characters": [connor, kara, markus],
         "fates": fates,
         "world": world,
-        "note": NOTE,
     }

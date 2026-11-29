@@ -16,6 +16,7 @@ import pytest
 from fastapi.testclient import TestClient
 
 from detroit_benchmark.dashboard import create_app
+from detroit_benchmark.engine import DEFAULT_GOAL
 from detroit_benchmark.visitor_estimate import (
     CALIBRATION_TOLERANCE,
     Route,
@@ -235,7 +236,14 @@ def test_the_estimate_gives_input_and_output_token_ranges_for_the_story(tmp_path
 def write_run(directory, provider, model, status="complete", synthetic=False):
     directory.mkdir(parents=True)
     (directory / "experiment.json").write_text(
-        json.dumps({"provider": provider, "model_id": model, "synthetic": synthetic})
+        json.dumps(
+            {
+                "provider": provider,
+                "model_id": model,
+                "goal": DEFAULT_GOAL,
+                "synthetic": synthetic,
+            }
+        )
     )
     (directory / "events.jsonl").write_text("")
     if status == "complete":
@@ -252,6 +260,14 @@ def test_the_estimate_says_whether_a_public_run_of_the_exact_model_exists(tmp_pa
     assert estimate(client, "openrouter", "gpt-public-1")["public_run_exists"] is False
     assert estimate(client, "openai", "gpt-public-1-2026")["public_run_exists"] is False
     assert estimate(client, "openai", "gpt-unfinished-1")["public_run_exists"] is False
+
+
+def test_the_estimate_says_whether_a_committed_run_of_the_exact_model_exists(tmp_path):
+    """Only a committed Run keeps a visitor's Run private: the form warns on that alone."""
+    write_run(tmp_path / "runs" / "public-run", "openai", "gpt-public-1")
+    client = visitor_client(tmp_path)
+    assert estimate(client, "openai", "gpt-public-1")["committed_run_exists"] is True
+    assert estimate(client, "openrouter", "gpt-public-1")["committed_run_exists"] is False
 
 
 PROJECT = Path(__file__).resolve().parents[1]

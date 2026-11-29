@@ -41,7 +41,7 @@
 
   let panel = null;
 
-  function build(providers) {
+  function build(providers, goal) {
     const entry = document.createElement('div');
     entry.className = 'visitor-run-entry';
     entry.innerHTML = '<button type="button" id="visitorRunOpen">Play your own Run</button>';
@@ -58,7 +58,8 @@
       <form class="visitor-run-form" novalidate>
         <div class="visitor-run-head"><h2 id="visitorRunTitle">Play your own Run</h2>
           <button type="button" class="visitor-run-close" aria-label="Close" title="Close">×</button></div>
-        <p class="visitor-run-note">Your model plays the whole story under the default goal, on this server.
+        <p class="visitor-run-note">Your model plays the whole story on this server, under the goal every Run shares:
+          <q>${esc(goal)}</q>
           Your API key is sent to the server for this Run only and never stored.</p>
         <label>Provider<select id="visitorRunProvider" required>${providers.map(p =>
           `<option value="${esc(p)}">${esc(modelName(p))}</option>`).join('')}</select></label>
@@ -68,7 +69,7 @@
         <p class="visitor-run-models-status" id="visitorRunModelsStatus" aria-live="polite"></p>
         <ul class="visitor-run-models is-hidden" id="visitorRunModels" role="listbox" aria-label="Models"></ul>
         <div class="visitor-run-estimate is-hidden" id="visitorRunEstimate" aria-live="polite"></div>
-        <p class="visitor-run-warning" id="visitorRunWarning" hidden>A public Run of this model already exists. Yours will be saved but only you will see it.</p>
+        <p class="visitor-run-warning" id="visitorRunWarning" hidden></p>
         <p class="visitor-run-error" id="visitorRunError" role="alert"></p>
         <div class="visitor-run-actions"><button type="submit" id="visitorRunStart">Start</button></div>
       </form>`;
@@ -243,6 +244,9 @@
   const tokenCount = n => (n >= 1e6 ? `${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
   const tokenRange = range => `${tokenCount(range.low)}–${tokenCount(range.high)}`;
 
+  const COMMITTED_RUN_WARNING = 'A public Run of this model already exists. Yours will be saved but only you will see it.';
+  const PUBLIC_RUN_NOTE = 'A public Run of this model already exists. If yours completes, it takes its place.';
+
   async function updateEstimate() {
     const box = field('#visitorRunEstimate'), model = field('#visitorRunModel').value.trim();
     const warning = field('#visitorRunWarning');
@@ -251,6 +255,9 @@
     try {
       const found = await estimateFor(field('#visitorRunProvider').value, model);
       if (request !== estimateRequest) return;
+      // A committed Run keeps every Visitor Run of its model private; a public Visitor Run
+      // is replaced by the next one of its model that completes.
+      warning.textContent = found.committed_run_exists ? COMMITTED_RUN_WARNING : PUBLIC_RUN_NOTE;
       warning.hidden = !found.public_run_exists;
       box.innerHTML = `
         <p class="visitor-run-estimate-range">About <strong>${tokenRange(found.input_tokens)}</strong> input tokens
@@ -327,6 +334,6 @@
 
   fetch('/api/visitor-runs/config', { cache: 'no-store' })
     .then(res => (res.ok ? res.json() : null))
-    .then(config => { if (config) build(config.providers || []); })
+    .then(config => { if (config) build(config.providers || [], config.goal || ''); })
     .catch(() => { /* Visitor Runs off or unreachable: no form */ });
 })();

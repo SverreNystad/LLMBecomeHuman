@@ -7,7 +7,7 @@ from detroit_benchmark.engine import effect_flags
 from detroit_benchmark.story_rules import Facts, Step, StoryRules
 from pathlib import Path
 
-DATASET = Path(__file__).resolve().parents[1] / "data" / "detroit-unverified.json"
+DATASET = Path(__file__).resolve().parents[1] / "data" / "detroit.json"
 
 
 @lru_cache(maxsize=1)

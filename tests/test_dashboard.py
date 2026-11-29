@@ -17,7 +17,7 @@ from detroit_benchmark.dashboard import (
     _flowchart_projection,
     create_app,
 )
-from detroit_benchmark.engine import Runner
+from detroit_benchmark.engine import DEFAULT_GOAL, Runner
 from tests.test_benchmark import graph, three_segment_graph
 from tests.conftest import DETROIT_RUNS, FAMILIES
 
@@ -223,6 +223,8 @@ def test_demo_family_is_only_cosmetic_and_never_claims_real_model_usage(tmp_path
     assert item["synthetic"] is True
     exp = json.loads((target / "experiment.json").read_text())
     exp["synthetic"] = False
+    # A real Run is listed only under the goal every Run shares.
+    exp["goal"] = DEFAULT_GOAL
     (target / "experiment.json").write_text(json.dumps(exp))
     item = c.get("/api/runs").json()["runs"][0]
     assert item["display_provider"] is None
@@ -712,3 +714,58 @@ def test_justifications_are_served_as_at_most_two_sentences(tmp_path):
     assert event["output"]["rationale"] == expected
     recorded = [json.loads(line) for line in (target / "events.jsonl").open()]
     assert recorded[-1]["output"]["rationale"] == long
+
+
+def test_a_condition_the_story_could_not_decide_reads_plainly_in_an_old_run(tmp_path):
+    # A saved Run from before #109: its settings record allow_unverified and fidelity.
+    target = tmp_path / "runs" / "old"
+    shutil.copytree(DETROIT_RUNS / "synthetic-anthropic", target)
+    settings = json.loads((target / "experiment.json").read_text(encoding="utf-8"))
+    assert settings["allow_unverified"] is True and settings["fidelity"]
+    # Chapter 32.2's fence: a condition the story cannot decide, taken by default.
+    with (target / "events.jsonl").open("a", encoding="utf-8") as f:
+        f.write(
+            json.dumps(
+                {
+                    "index": 9000,
+                    "type": "condition",
+                    "chapter": "32.2",
+                    "node_id": "ch32_2_00025",
+                    "branch_index": 0,
+                    "used_unverified_default": True,
+                }
+            )
+            + "\n"
+        )
+    c = TestClient(create_app(tmp_path / "runs"))
+    (run,) = c.get("/api/runs").json()["runs"]
+    moments = c.get(f"/api/runs/{run['id']}/story", params={"chapter": "32.2"}).json()[
+        "moments"
+    ]
+    (rule,) = [m for m in moments if m["type"] == "condition" and m.get("text")]
+    assert rule["text"] == "Fail the fight and Ralph is still alive : Ralph saves Kara"
+
+
+def test_the_story_ends_without_verification_wording():
+    c = client()
+    run = run_named(c, "synthetic-anthropic")
+    moments = c.get(f"/api/runs/{run['id']}/story", params={"chapter": "final"}).json()[
+        "moments"
+    ]
+    (ending,) = [m for m in moments if m["type"] == "ending"]
+    assert ending["description"] == "End of transcript-derived playthrough."
+    event = c.get(f"/api/runs/{run['id']}/events/{ending['index']}").json()
+    assert event["description"] == "End of transcript-derived playthrough."
+    chart = c.get(f"/api/runs/{run['id']}/flowchart").json()
+    node = chart["nodes"][ending["node_id"]]
+    assert node["description"] == "End of transcript-derived playthrough."
+
+
+def test_frontend_never_mentions_verification():
+    c = client()
+    assets = PROJECT / "detroit_benchmark" / "dashboard_assets"
+    paths = ["/"] + [f"/assets/{p.name}" for p in sorted(assets.glob("*.js"))]
+    for path in paths:
+        text = c.get(path).text.lower()
+        for word in ("verified", "fidelity"):
+            assert word not in text, (path, word)

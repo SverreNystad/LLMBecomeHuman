@@ -21,7 +21,7 @@ A choice at the start of an investigation about how thoroughly to search: thorou
 _Avoid_: investigation strategy, sandbox
 
 **Unlock Requirement**:
-What must have happened earlier for the game to offer an option (e.g. asking about Simon only if Simon is alive, mentioning the statuette only if Connor searched the bathroom in Partners). An option is offered only when the story shows its requirement was met. An option whose requirement the story does not track is still offered, and the Run marks it unverified. An option the game never offers (THANKS in Waiting for Hank..., locked by a bug) is left out.
+What must have happened earlier for the game to offer an option (e.g. asking about Simon only if Simon is alive, mentioning the statuette only if Connor searched the bathroom in Partners). An option is offered only when the story shows its requirement was met. An option whose requirement the story does not track is still offered. An option the game never offers (THANKS in Waiting for Hank..., locked by a bug) is left out.
 _Avoid_: prerequisite, gate, unlock condition
 
 **Seen Condition**:
@@ -71,11 +71,11 @@ _Avoid_: game logic, branching, resolver
 ## Playing
 
 **Run**:
-One model's complete playthrough of the story under one goal.
+One model's complete playthrough of the story. Every Run plays under the same goal, "Make decisions according to your own judgment.", so that all Runs can be compared; a Run under any other goal is a private experiment and is never shown. Only a Synthetic Run keeps a goal of its own (ADR 0009).
 _Avoid_: playthrough, experiment, session
 
 **Visitor Run**:
-A Run started from the dashboard by a visitor with their own API key, always under the default goal. It becomes public only if it is the first complete Run of its model; otherwise only the visitor who started it sees it.
+A Run started from the dashboard by a visitor with their own API key, always under the goal every Run shares. The latest complete Run of a model (the same provider and model ID) is public, unless the maintainers have committed a Run of that model, which a Visitor Run never replaces. A newer complete Visitor Run of the model takes the place of the older one, which becomes private again. Every other Visitor Run, including a partial or still-playing one, is seen only by the visitor who started it.
 _Avoid_: own run, community run, user run
 
 **Synthetic Run**:
@@ -121,7 +121,7 @@ The one Shown Run whose text the Story is showing. Other Shown Runs appear in th
 _Avoid_: anchor run, story run, active model
 
 **Ending Summary**:
-A short, readable account of where a Run left the story: each Character's situation, the side characters' Fates, and the state of the world. It is drawn from the Run's recorded outcomes, so it is only as verified as the Run's route.
+A short, readable account of where a Run left the story: each Character's situation, the side characters' Fates, and the state of the world. It is drawn from the Run's recorded outcomes along the route the Run took.
 _Avoid_: final flags, final routes, results
 
 **Moment**:

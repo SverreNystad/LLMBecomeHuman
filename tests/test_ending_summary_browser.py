@@ -50,7 +50,8 @@ def test_desktop_card_opens_final_routes_with_a_column_per_shown_run(
     ]
     assert first_column.locator(".ending-fates li").count() == 7
     assert first_column.locator(".ending-news li").count() == 3
-    assert "recorded route" in card.locator(".ending-note").inner_text()
+    # The card carries no note about where its outcomes come from.
+    assert card.locator(".ending-note").count() == 0
 
     text = card.inner_text()
     assert not SNAKE_CASE.search(text), SNAKE_CASE.search(text)
@@ -124,7 +125,8 @@ def test_phone_card_stacks_every_shown_run_with_the_followed_run_first(
     box, width = card.bounding_box(), page.viewport_size["width"]
     assert box["x"] >= 0 and box["x"] + box["width"] <= width
     assert not SNAKE_CASE.search(card.inner_text())
-    assert "recorded route" in card.locator(".ending-note").inner_text()
+    # The card carries no note about where its outcomes come from.
+    assert card.locator(".ending-note").count() == 0
     page.screenshot(path=str(shots / "ending_summary_phone.png"))
 
 

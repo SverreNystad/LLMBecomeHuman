@@ -52,6 +52,12 @@ UPDATE_DOC_SCREENSHOTS=1 uv run --group browser pytest -q -k browser
 
 The README's Flowchart and Story come from `tests/test_readme_screenshots_browser.py`, over the six Synthetic Runs with the Synthetic Scene Art in `images/`.
 
+### Commit a Run
+
+The Runs in `runs/` are committed, baked into the image and always public, so the folder keeps one Run per exact provider and model id (a model reached through OpenRouter and the same model reached directly are two models). Each lives at `runs/<provider>-<model>`, with every character of the model id other than letters, digits, `.`, `_` and `-` (the `/` and `:` of OpenRouter ids, say) written as `-`: `anthropic-claude-haiku-5-5`, `openrouter-meta-llama-llama-5-70b-free`. Every Run there but a Synthetic Run plays under the default goal. `tests/test_committed_runs.py` fails when any of these rules breaks, so two maintainers playing the same model collide in git instead of both landing.
+
+To replace a committed Run, play the new one into a fresh folder, then commit it in the old folder's place (delete `runs/<provider>-<model>` and move the new Run there). A Visitor Run never replaces a committed one.
+
 ## Docker Compose
 
 `docker compose up --build -d dashboard` serves the dashboard at [http://127.0.0.1:8000](http://127.0.0.1:8000). The saved Runs (`./runs`) and the story data (`./data`) are mounted read-only. The one writable mount is `./visitor_runs` at `/app/saved_runs/visitor-runs`, the Visitor Run folder under the runs root. Docker creates it on first start and it is gitignored.
@@ -131,7 +137,11 @@ Visitor Runs are kept on a PersistentVolumeClaim, separate from the Runs baked i
 - creates the claim `<release>-llm-become-human-visitor-runs` (`visitorRuns.persistence.size`, default `5Gi`, on the default StorageClass unless `storageClassName` is set; `existingClaim` uses a claim you made yourself);
 - mounts it at `/app/saved_runs/visitor-runs`, the Visitor Run folder under the dashboard's runs root (`--runs-dir /app/saved_runs`);
 - sets `podSecurityContext.fsGroup: 1000` so the non-root app user can write to it;
-- switches the Deployment to the `Recreate` strategy, so the old pod stops before the new one starts and two pods never share the volume. A redeploy therefore has a few seconds of downtime. The chart refuses to render with `replicaCount` above 1 or with autoscaling while the volume is on.
+- switches the Deployment to a rolling update (`maxSurge: 1`, `maxUnavailable: 0`): on a redeploy the new pod starts and serves while the old one drains, refusing new Visitor Runs and finishing the ones it plays, so both pods mount the volume for a while and the site never goes down;
+- gives the pod a termination grace period of `visitorRuns.drainSeconds` (14400 s, 4 hours): a Run the old pod still plays after that is cut off;
+- with a `ReadWriteOnce` volume (the default), pins the new pod to the old pod's node with a required pod affinity, since such a volume mounts on one node only. A `ReadWriteMany` volume needs no pinning; its storage must support file locks (`flock`), which publication decisions take. Setting your own `affinity` replaces the pinning.
+
+The chart refuses to render with `replicaCount` above 1 or with autoscaling while the volume is on. Check a change to the chart with `helm template llmbecomehuman ./k8s -f k8s/production_values.yaml` and look for the strategy, `terminationGracePeriodSeconds` and the affinity.
 
 `visitorRuns.allowOwnRuns: true` (on in `production_values.yaml`) starts the dashboard with `--allow-own-runs`, so visitors at llmbecomehuman.com can play their own Runs (ADR 0003). The chart refuses to render it without the volume. `docker-compose.yml` starts the local dashboard with the flag too.
 
