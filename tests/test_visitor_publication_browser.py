@@ -14,7 +14,7 @@ import httpx
 import pytest
 
 from detroit_benchmark.dashboard import create_app
-from detroit_benchmark.engine import create_model
+from detroit_benchmark.engine import DEFAULT_GOAL, create_model
 from tests.test_visitor_runs_browser import open_form, serve
 from tests.conftest import DETROIT_RUNS
 
@@ -34,7 +34,9 @@ def publishing_dashboard(tmp_path):
     baked = root / "maintainers" / "gpt-baked-1"
     shutil.copytree(DETROIT_RUNS / "synthetic-anthropic", baked)
     experiment = json.loads((baked / "experiment.json").read_text())
-    experiment.update(provider="openai", model_id="gpt-baked-1", synthetic=False)
+    experiment.update(
+        provider="openai", model_id="gpt-baked-1", goal=DEFAULT_GOAL, synthetic=False
+    )
     (baked / "experiment.json").write_text(json.dumps(experiment))
     app = create_app(
         root,

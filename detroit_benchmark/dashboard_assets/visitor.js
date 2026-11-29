@@ -41,7 +41,7 @@
 
   let panel = null;
 
-  function build(providers) {
+  function build(providers, goal) {
     const entry = document.createElement('div');
     entry.className = 'visitor-run-entry';
     entry.innerHTML = '<button type="button" id="visitorRunOpen">Play your own Run</button>';
@@ -58,7 +58,8 @@
       <form class="visitor-run-form" novalidate>
         <div class="visitor-run-head"><h2 id="visitorRunTitle">Play your own Run</h2>
           <button type="button" class="visitor-run-close" aria-label="Close" title="Close">×</button></div>
-        <p class="visitor-run-note">Your model plays the whole story under the default goal, on this server.
+        <p class="visitor-run-note">Your model plays the whole story on this server, under the goal every Run shares:
+          <q>${esc(goal)}</q>
           Your API key is sent to the server for this Run only and never stored.</p>
         <label>Provider<select id="visitorRunProvider" required>${providers.map(p =>
           `<option value="${esc(p)}">${esc(modelName(p))}</option>`).join('')}</select></label>
@@ -327,6 +328,6 @@
 
   fetch('/api/visitor-runs/config', { cache: 'no-store' })
     .then(res => (res.ok ? res.json() : null))
-    .then(config => { if (config) build(config.providers || []); })
+    .then(config => { if (config) build(config.providers || [], config.goal || ''); })
     .catch(() => { /* Visitor Runs off or unreachable: no form */ });
 })();

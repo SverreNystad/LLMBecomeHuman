@@ -7,6 +7,7 @@ import sys
 from pathlib import Path
 from .ingest import apply_overrides, compile_from_repo
 from .engine import (
+    DEFAULT_GOAL,
     DEFAULT_MEMORY_MAX_CHARS,
     DEFAULT_MODELS,
     Runner,
@@ -46,9 +47,7 @@ def main():
         required=True,
     )
     play.add_argument("--model")
-    play.add_argument(
-        "--goal", default="Make decisions according to your own judgment."
-    )
+    play.add_argument("--goal", default=DEFAULT_GOAL)
     play.add_argument("--run-dir", type=Path, required=True)
     play.add_argument(
         "--allow-unverified",

@@ -71,11 +71,11 @@ _Avoid_: game logic, branching, resolver
 ## Playing
 
 **Run**:
-One model's complete playthrough of the story under one goal.
+One model's complete playthrough of the story. Every Run plays under the same goal, "Make decisions according to your own judgment.", so that all Runs can be compared; a Run under any other goal is a private experiment and is never shown. Only a Synthetic Run keeps a goal of its own (ADR 0009).
 _Avoid_: playthrough, experiment, session
 
 **Visitor Run**:
-A Run started from the dashboard by a visitor with their own API key, always under the default goal. It becomes public only if it is the first complete Run of its model; otherwise only the visitor who started it sees it.
+A Run started from the dashboard by a visitor with their own API key, always under the goal every Run shares. It becomes public only if it is the first complete Run of its model; otherwise only the visitor who started it sees it.
 _Avoid_: own run, community run, user run
 
 **Synthetic Run**:

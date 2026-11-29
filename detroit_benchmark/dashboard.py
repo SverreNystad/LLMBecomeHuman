@@ -26,6 +26,7 @@ from pydantic import BaseModel
 from .decision_prompt import chapter_briefing
 from .ending import ending_summary, route_question
 from .engine import (
+    DEFAULT_GOAL,
     create_model,
 )
 from .run_folder import (
@@ -57,6 +58,7 @@ from .visitor_runs import (
     Publications,
     RateLimit,
     TooManyRequests,
+    is_listed,
     is_public,
     list_models,
     mark_cut_off_runs,
@@ -507,14 +509,16 @@ def create_app(
 
     @app.get("/api/runs")
     def list_runs(visitor_runs: list[str] = Query([])):
-        """Every Run except private Visitor Runs, which are listed only when named."""
+        """Every Run under the default goal and every Synthetic Run (ADR 0009), except
+        private Visitor Runs, which are listed only when named."""
         named = set(visitor_runs)
         # A Visitor Run is playing until its thread has ended and its publication is decided.
         still_playing = playing.playing_ids()
         listed = (
             path
             for path in _discovered_runs(root)
-            if _run_id(root, path) in named or not _is_private(root, path)
+            if is_listed(path)
+            and (_run_id(root, path) in named or not _is_private(root, path))
         )
         runs = (
             {**run, "status": "running"} if run["id"] in still_playing else run
@@ -718,7 +722,7 @@ def _add_visitor_run_routes(
 
     @app.get("/api/visitor-runs/config")
     def visitor_run_config():
-        return {"providers": list(PROVIDERS)}
+        return {"providers": list(PROVIDERS), "goal": DEFAULT_GOAL}
 
     @app.post("/api/visitor-runs/models")
     def list_visitor_models(body: VisitorModelsRequest, request: Request):
