@@ -88,6 +88,80 @@ class BrokenReply(Exception):
     """A reply truncated by the output-token limit, or not valid structured output."""
 
 
+class ProviderUnavailable(RuntimeError):
+    """The provider kept failing (rate limits, server or network errors) for the whole
+    retry budget. The Run is left at its last checkpoint, so it can be resumed."""
+
+
+# Provider errors worth waiting out: rate limits, server errors and network trouble.
+# They are told apart by the status code the SDKs attach, or by class name, so no
+# provider SDK has to be imported to recognise its errors.
+PROVIDER_RETRY_BUDGET_SECONDS = 600
+PROVIDER_RETRY_FIRST_DELAY_SECONDS = 1
+PROVIDER_RETRY_MAX_DELAY_SECONDS = 60
+_PASSING_ERROR_NAMES = {
+    "RateLimitError",  # openai, anthropic
+    "APIConnectionError",  # openai, anthropic (APITimeoutError is one)
+    "APITimeoutError",
+    "InternalServerError",  # openai, anthropic, google.api_core
+    "OverloadedError",  # anthropic 529
+    "ServiceUnavailableError",
+    "ResourceExhausted",  # google.api_core 429
+    "ServiceUnavailable",  # google.api_core 503
+    "DeadlineExceeded",  # google.api_core 504
+    "ServerError",  # google.genai 5xx
+    "TransportError",  # httpx: every network and timeout error
+    "ConnectionError",
+    "TimeoutError",
+}
+
+
+def _error_chain(exc: BaseException | None):
+    """The error and the errors it was raised from (LangChain wraps some)."""
+    seen = set()
+    while exc is not None and id(exc) not in seen:
+        seen.add(id(exc))
+        yield exc
+        exc = exc.__cause__ or exc.__context__
+
+
+def _status_code(exc: BaseException) -> int | None:
+    for code in (
+        getattr(exc, "status_code", None),
+        getattr(exc, "code", None),
+        getattr(getattr(exc, "response", None), "status_code", None),
+    ):
+        if isinstance(code, int) and not isinstance(code, bool):
+            return code
+    return None
+
+
+def passing_provider_error(exc: BaseException) -> bool:
+    """Whether a model call failed for a reason that passes: a rate limit (429), a
+    server error (5xx), or a network error or timeout."""
+    for error in _error_chain(exc):
+        code = _status_code(error)
+        if code is not None and (code == 429 or code >= 500):
+            return True
+        if any(c.__name__ in _PASSING_ERROR_NAMES for c in type(error).__mro__):
+            return True
+    return False
+
+
+def rejects_temperature(exc: BaseException) -> bool:
+    """Whether a provider refused a model call because of its temperature (a 400 that
+    names it, as many reasoning models answer temperature=0)."""
+    return not passing_provider_error(exc) and any(
+        "temperature" in str(error).lower() for error in _error_chain(exc)
+    )
+
+
+def _error_name(exc: BaseException) -> str:
+    """An error's class and status code, never its message (it may echo an API key)."""
+    code = _status_code(exc)
+    return type(exc).__name__ + (f" {code}" if code is not None else "")
+
+
 class ModelDecision(BaseModel):
     choice_id: str = Field(description="Exactly one listed option id")
     rationale: str = Field(
@@ -765,7 +839,9 @@ def create_model(
     keys can play at once.
 
     Every backend gets a hard output-token limit and the lowest reasoning setting
-    from :func:`reasoning_settings`. Compatible API clients are deliberately
+    from :func:`reasoning_settings`. The clients' own retries are turned off: the
+    Runner retries provider errors itself, with one predictable backoff for every
+    provider. Compatible API clients are deliberately
     explicit; a model API may still reject tool/structured output requests if that
     individual model lacks support.
     """
@@ -782,6 +858,7 @@ def create_model(
             model=chosen_model,
             temperature=temperature,
             max_tokens=max_tokens,
+            max_retries=0,
             **key_option,
             **reasoning_settings(provider, chosen_model),
         )
@@ -799,6 +876,7 @@ def create_model(
         return ChatGoogleGenerativeAI(
             model=chosen_model,
             max_output_tokens=max_tokens,
+            max_retries=1,  # This client counts attempts: one, without retries.
             **({"google_api_key": api_key} if api_key else {}),
             **options,
             **reasoning_settings(provider, chosen_model),
@@ -818,6 +896,7 @@ def create_model(
             base_url=base_url,
             temperature=temperature,
             max_tokens=max_tokens,
+            max_retries=0,
             **reasoning_settings(provider, chosen_model),
         )
     raise ValueError(f"Unsupported provider {provider}")
@@ -879,6 +958,7 @@ class Runner:
         model_factory=create_model,
         api_key: str | None = None,
         show_relationships: bool = True,
+        sleep=time.sleep,
     ):
         report = validate_graph(graph, strict=not allow_unverified)
         if not report["valid"]:
@@ -908,6 +988,11 @@ class Runner:
         self._models = {}  # One backend per output-token limit.
         # Builds each backend; a backend of None plays the mock provider's policy.
         self._model_factory = model_factory
+        # Waits between retries of provider errors; tests pass one that doesn't wait.
+        self._sleep = sleep
+        # Model calls answered since this Runner started: a rejected temperature is
+        # only dropped on the first.
+        self._answered_calls = 0
         # Held in memory only: never written to the run folder.
         self._api_key = api_key
         # Test option: raw replies the mock provider returns, in order, before
@@ -953,6 +1038,10 @@ class Runner:
         }
         if resume:
             self.state = self.folder.resume(graph, key, blank)
+            # The Run plays on with its own temperature: none once a model rejected it.
+            settings = self.folder.settings()
+            if "temperature" in settings:
+                self.temperature = settings["temperature"]
             return
         self.state = blank
         self.folder.begin(
@@ -1102,15 +1191,9 @@ class Runner:
         failures = []
         for attempt in (1, 2):
             try:
-                backend = self._model_for(max_tokens)
-                if backend is None:
-                    parsed, meta = self._mock_attempt(
-                        schema, mock_default, max_tokens, payload
-                    )
-                else:
-                    parsed, meta = self._real_attempt(
-                        backend, schema, messages, max_tokens
-                    )
+                parsed, meta = self._answered_attempt(
+                    schema, mock_default, messages, max_tokens, payload
+                )
             except BrokenReply as exc:
                 failures.append(exc.args[0])
                 if len(exc.args) > 1:
@@ -1128,6 +1211,63 @@ class Runner:
             f"Model reply broken after one brief retry ({'; '.join(failures)}). "
             "Run stopped; resume with --resume after adjusting the model."
         )
+
+    def _answered_attempt(
+        self, schema, mock_default, messages: list, max_tokens: int, payload: dict
+    ):
+        """One attempt at a reply, through the provider errors that pass.
+
+        The first model call of a Run rejected for its temperature is retried once
+        without one, and the Run plays on without one. Rate limits, server and network
+        errors are retried with exponential backoff until about
+        PROVIDER_RETRY_BUDGET_SECONDS have been waited; then ProviderUnavailable.
+        A broken reply is the caller's to retry, as is any other error to raise.
+        """
+        waited, delay, retries = 0, PROVIDER_RETRY_FIRST_DELAY_SECONDS, 0
+        while True:
+            try:
+                backend = self._model_for(max_tokens)
+                if backend is None:
+                    parsed, meta = self._mock_attempt(
+                        schema, mock_default, max_tokens, payload
+                    )
+                else:
+                    parsed, meta = self._real_attempt(
+                        backend, schema, messages, max_tokens
+                    )
+            except BrokenReply:
+                raise
+            except Exception as exc:
+                if (
+                    self._answered_calls == 0
+                    and self.temperature is not None
+                    and rejects_temperature(exc)
+                ):
+                    self._drop_temperature()
+                    continue
+                if not passing_provider_error(exc):
+                    raise
+                if waited >= PROVIDER_RETRY_BUDGET_SECONDS:
+                    raise ProviderUnavailable(
+                        f"The provider kept failing for {round(waited / 60)} minutes "
+                        f"(last error: {_error_name(exc)}). The Run is saved at its "
+                        "last checkpoint."
+                    ) from exc
+                self._sleep(delay)
+                waited += delay
+                retries += 1
+                delay = min(delay * 2, PROVIDER_RETRY_MAX_DELAY_SECONDS)
+                continue
+            self._answered_calls += 1
+            if retries:
+                meta["provider_error_retries"] = retries
+            return parsed, meta
+
+    def _drop_temperature(self):
+        """Play the rest of the Run without a temperature, and record that it does."""
+        self.temperature = None
+        self._models.clear()
+        self.folder.record_settings({"temperature": None})
 
     def _add_usage(self, meta: dict):
         usage = meta.get("token_usage", {}) or {}

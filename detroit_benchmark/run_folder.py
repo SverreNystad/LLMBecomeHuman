@@ -134,6 +134,15 @@ class RunFolder:
             )
         return state
 
+    def settings(self) -> dict:
+        """The Run's settings (experiment.json)."""
+        return read_json_object(self._file(SETTINGS)) or {}
+
+    def record_settings(self, changes: dict) -> None:
+        """Change some of the Run's settings, for one that changes while it plays (a
+        model that rejects a temperature plays on without one)."""
+        write_json_atomic(self._file(SETTINGS), {**self.settings(), **changes}, indent=2)
+
     def _save_story_graph(self, graph: dict) -> None:
         """Keep the story graph beside the Run, so its untaken branches stay visible."""
         path = self._file(STORY_GRAPH)
