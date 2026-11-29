@@ -1,0 +1,24 @@
+{
+  "provider": "xai",
+  "model_id": "grok-4.3",
+  "goal": "Make decisions according to your own judgment.",
+  "temperature": 0,
+  "decision_limits": {
+    "max_output_tokens": 400,
+    "rationale_max_sentences": 2,
+    "broken_reply_retries": 1,
+    "reasoning": {}
+  },
+  "character_memory": {
+    "max_chars": 6000,
+    "memory_update_max_output_tokens": 2500
+  },
+  "graph_sha256": "2438f21cbcf7795bfcf955287265a8806cb60469c152a02e90a3b38070d367c3",
+  "fidelity": "unverified_transcript_approximation",
+  "allow_unverified": true,
+  "show_relationships": true,
+  "initial_flags": {},
+  "story_title": "Detroit: Become Human transcript-derived benchmark",
+  "synthetic": false,
+  "started_at": "2026-11-29T17:55:44.649736+00:00"
+}
