@@ -7,12 +7,14 @@ visitors can play Visitor Runs with their own key (see visitor_runs.py).
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import csv
 import io
 import json
 import time
 from collections import Counter
+from contextlib import asynccontextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import Any
@@ -51,6 +53,8 @@ from .visitor_runs import (
     VISITOR_STORY,
     AlreadyPlaying,
     Busy,
+    Clock,
+    Draining,
     ModelFactory,
     ModelLister,
     PlayingRuns,
@@ -482,21 +486,42 @@ def create_app(
     max_playing: int = 2,
     max_playing_per_visitor: int = 1,
     model_listings_per_minute: int = 10,
+    clock: Clock = time.time,
 ) -> FastAPI:
     """The dashboard app. With ``allow_own_runs``, visitors can play Visitor Runs with their
     own key: ``model_lister`` (provider, key) -> model ids and ``model_factory`` (the shape of
     :func:`engine.create_model`) are the real ones unless a test injects fakes. At most
-    ``max_playing`` Visitor Runs play at once, and ``max_playing_per_visitor`` per client IP;
-    a client IP may list a provider's models ``model_listings_per_minute`` times a minute."""
+    ``max_playing`` Visitor Runs play at once, and ``max_playing_per_visitor`` per client IP,
+    counted across every dashboard process sharing the runs folder; a client IP may list a
+    provider's models ``model_listings_per_minute`` times a minute. ``clock`` dates the
+    Visitor Runs' heartbeats (wall-clock seconds; tests inject their own).
+
+    When the server shuts the app down (uvicorn does on SIGTERM), it drains: it starts no
+    new Visitor Runs and waits until those it plays have ended."""
     root = Path(runs_dir).expanduser().resolve()
     images_root = Path(images_dir).expanduser().resolve() if images_dir else IMAGES
     manifest_path = Path(art_manifest or SCENE_ART_MANIFEST).expanduser()
     story_path = Path(visitor_story).expanduser().resolve()
-    app = FastAPI(title="LLM: Become Human", version="0.3.0", docs_url="/api/docs")
+    # Empty unless Visitor Runs are on.
+    playing = PlayingRuns(root, max_playing, max_playing_per_visitor, clock=clock)
+
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        yield
+        playing.drain()
+        while not await asyncio.to_thread(playing.wait_until_ended, 1.0):
+            pass
+
+    app = FastAPI(
+        title="LLM: Become Human",
+        version="0.3.0",
+        docs_url="/api/docs",
+        lifespan=lifespan,
+    )
     # Lists a provider's models for the Visitor Run form.
     app.state.model_lister = model_lister or list_models
-    # Empty unless Visitor Runs are on.
-    playing = PlayingRuns(max_playing, max_playing_per_visitor)
+    # The server drains them on its first stop signal, and abandons them on a second.
+    app.state.playing_runs = playing
 
     @app.middleware("http")
     async def revalidate_frontend(request, call_next):
@@ -515,8 +540,9 @@ def create_app(
         """Every Run under the default goal and every Synthetic Run (ADR 0009), except
         private Visitor Runs, which are listed only when named."""
         named = set(visitor_runs)
-        # A Visitor Run is playing until its thread has ended and its publication is decided.
-        still_playing = playing.playing_ids()
+        # A Visitor Run is playing until its thread has ended and its publication is decided,
+        # or, in another dashboard process sharing the folder, while its heartbeat is fresh.
+        still_playing = {_run_id(root, path) for path in playing.playing_folders()}
         listed = (
             path
             for path in _discovered_runs(root)
@@ -543,6 +569,7 @@ def create_app(
             playing,
             model_factory,
             RateLimit(model_listings_per_minute),
+            clock,
         )
 
     @app.get("/api/runs/{run_id}")
@@ -715,11 +742,13 @@ def _add_visitor_run_routes(
     playing: PlayingRuns,
     model_factory: ModelFactory,
     model_listings: RateLimit,
+    clock: Clock,
 ) -> None:
     """Every Visitor Run route: the form's config, model list and token estimate, the
     public-Run check, Start and Stop. Registered only with ``allow_own_runs``."""
     # A Run a restart cut off is partial; a complete one a restart left undecided is decided.
-    mark_cut_off_runs(root)
+    # A Run another dashboard process still plays (its heartbeat is fresh) plays on.
+    mark_cut_off_runs(root, clock)
     publications = Publications(root)
     publications.settle()
 
@@ -786,7 +815,7 @@ def _add_visitor_run_routes(
             slot = playing.reserve(_visitor_ip(request))
         except AlreadyPlaying as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from None
-        except Busy as exc:
+        except (Busy, Draining) as exc:
             raise HTTPException(status_code=503, detail=str(exc)) from None
 
         def ended():
@@ -804,18 +833,24 @@ def _add_visitor_run_routes(
                 key,
                 model_factory,
                 stop_requested=slot.stop_requested,
+                on_begin=lambda folder: playing.begin(slot, folder),
                 on_end=ended,
             )
         except Exception as exc:
             playing.release(slot)
             detail = scrub(f"Could not start the Run: {exc}", key)
             raise HTTPException(status_code=500, detail=detail) from None
-        slot.run_id = _run_id(root, directory)
-        return {"id": slot.run_id}
+        return {"id": _run_id(root, directory)}
 
     @app.post("/api/visitor-runs/{run_id}/stop", status_code=202)
     def stop_run(run_id: str):
         """Stops a playing Visitor Run after its current model call; it stays partial."""
-        if not playing.stop(run_id):
+        try:
+            directory = _resolve_run(root, run_id)
+        except HTTPException:
+            raise HTTPException(
+                status_code=404, detail="No such Run is playing"
+            ) from None
+        if not playing.stop(directory):
             raise HTTPException(status_code=404, detail="No such Run is playing")
         return {"id": run_id, "stopping": True}
