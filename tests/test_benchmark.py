@@ -640,6 +640,9 @@ ALWAYS_REASONS = {"always_reasons": True}
         # The six models chosen for the first Runs.
         ("openai", "gpt-6-luna", {"reasoning_effort": "low"}),
         ("anthropic", "claude-haiku-5-5", {"thinking": {"type": "disabled"}}),
+        # A dated snapshot gets the same setting as its alias.
+        ("anthropic", "claude-haiku-5-5-20261015", {"thinking": {"type": "disabled"}}),
+        ("anthropic", "claude-sonnet-5-20260301", {"thinking": {"type": "disabled"}}),
         ("google", "gemini-3.5-flash-lite", {"thinking_level": "low"}),
         ("xai", "grok-4.3", ALWAYS_REASONS),
         ("deepseek", "deepseek-v4.1-flash", {}),

@@ -14,10 +14,10 @@ Open **http://127.0.0.1:8000**. These six Synthetic Runs, one per model family, 
 To visualize real benchmark experiments:
 
 ```bash
-uv run python -m detroit_benchmark play story.json --provider openai \
-  --model gpt-4.1-mini --run-dir runs/chatgpt
-uv run python -m detroit_benchmark play story.json --provider anthropic \
-  --model claude-sonnet-4-5 --run-dir runs/claude
+uv run python -m detroit_benchmark play data/detroit.json --provider openai \
+  --model gpt-4.1-mini --run-dir runs/openai-gpt-4.1-mini
+uv run python -m detroit_benchmark play data/detroit.json --provider anthropic \
+  --model claude-haiku-5-5 --run-dir runs/anthropic-claude-haiku-5-5
 uv run python -m detroit_benchmark dashboard --runs-dir runs
 ```
 
@@ -65,7 +65,7 @@ Read one Run, chapter by chapter.
 - **Decisions only:** the icon next to the Run picker shortens the text between decisions. The rest expands on click.
 - **Number strip:** jumps to a decision. Highlighted numbers are decisions where the models split.
 - **Moments:** click any line, scene or decision to open that Moment on the Flowchart, centred and highlighted.
-- **Ending:** the Final Routes chapter opens with the Ending Summary, one column per Shown Run in their order and colours. Columns keep their width: when they don't all fit, the row of columns scrolls sideways inside the card rather than squeezing together. On a phone the columns stack one under the other, the Followed Run first, and you scroll down through them. Each column says, in plain sentences, whether Connor became deviant or stayed a machine, how many times he died, whether his story ended and, if so, whether his mission failed; whether Kara ended free, captured, escaped from the camp or dead and whether Alice is with her; whether Markus's revolution was peaceful or violent and whether he lived. Below that are the Fates of Hank, Alice, Luther, Simon, North, Josh and Carl (alive, dead or unknown) and, under Detroit, how the revolution ended with the last three Public News headlines. A Run still playing shows "Story not finished". Anything the Run never recorded, or a final route the engine had to assume, is shown as unknown, never guessed. A Run that recorded no outcome at all (one played before the story tracked Fates) says so in one line instead of a column of unknowns. In the Story, a final route the engine assumed reads as a sentence, such as "This Run never decided this, so the story assumed: Kara got away." The card notes that outcomes come from the Run's recorded route, which is not verified game data.
+- **Ending:** the Final Routes chapter opens with the Ending Summary, one column per Shown Run in their order and colours. Columns keep their width: when they don't all fit, the row of columns scrolls sideways inside the card rather than squeezing together. On a phone the columns stack one under the other, the Followed Run first, and you scroll down through them. Each column says, in plain sentences, whether Connor became deviant or stayed a machine, how many times he died, whether his story ended and, if so, whether his mission failed; whether Kara ended free, captured, escaped from the camp or dead and whether Alice is with her; whether Markus's revolution was peaceful or violent and whether he lived. Below that are the Fates of Hank, Alice, Luther, Simon, North, Josh and Carl (alive, dead or unknown) and, under Detroit, how the revolution ended with the last three Public News headlines. A Run still playing shows "Story not finished". Anything the Run never recorded, or a final route the engine had to assume, is shown as unknown, never guessed. A Run that recorded no outcome at all (one played before the story tracked Fates) says so in one line instead of a column of unknowns. In the Story, a final route the engine assumed reads as a sentence, such as "This Run never decided this, so the story assumed: Kara got away."
 
 ![Ending Summary on a wide screen](images/ending_summary_desktop.png)
 
@@ -103,9 +103,9 @@ The benchmark runner now supports these `--provider` values:
 Google Gemini adapter `langchain-google-genai` is included in `pyproject.toml`. xAI, DeepSeek, Mistral, and OpenRouter use compatible chat endpoints through `langchain-openai`. An individual model must support the structured output mechanism the runner uses; these integrations are not integration-tested against live APIs here. Set `--model` to an actual model your account can access.
 
 ```bash
-uv run python -m detroit_benchmark play story.json --provider xai --model grok-4 --run-dir runs/grok-4
-uv run python -m detroit_benchmark play story.json --provider openai --model gpt-4.1-mini --run-dir runs/gpt-mini
-uv run python -m detroit_benchmark play story.json --provider anthropic --model claude-sonnet-4-5 --run-dir runs/claude
+uv run python -m detroit_benchmark play data/detroit.json --provider xai --model grok-4 --run-dir runs/xai-grok-4
+uv run python -m detroit_benchmark play data/detroit.json --provider openai --model gpt-4.1-mini --run-dir runs/openai-gpt-4.1-mini
+uv run python -m detroit_benchmark play data/detroit.json --provider anthropic --model claude-haiku-5-5 --run-dir runs/anthropic-claude-haiku-5-5
 uv run python -m detroit_benchmark dashboard --runs-dir runs
 ```
 
@@ -145,7 +145,7 @@ A Visitor Run is a Run a visitor starts from the dashboard with their own API ke
 uv run python -m detroit_benchmark dashboard --runs-dir runs --allow-own-runs
 ```
 
-The public site (llmbecomehuman.com) and the docker-compose dashboard start with the flag on; see the developer setup for the volume that keeps Visitor Runs across redeploys. Without the flag there is no form and every Visitor Run endpoint answers 404. With it, the model picker (**+**) ends with **Play your own Run**, which opens a small form: a provider, an API key (a password field) and a model id. There is no goal field: every Visitor Run plays the Detroit story under the goal every Run shares (*"Make decisions according to your own judgment."*, ADR 0009), which the form names, in the same fidelity mode as the maintainers' Runs (unverified transcript approximation) and with the CLI defaults for every other play setting. When the form is opened by touch no field focuses by itself, so the keyboard stays down until you tap a field.
+The public site (llmbecomehuman.com) and the docker-compose dashboard start with the flag on; see the developer setup for the volume that keeps Visitor Runs across redeploys. Without the flag there is no form and every Visitor Run endpoint answers 404. With it, the model picker (**+**) ends with **Play your own Run**, which opens a small form: a provider, an API key (a password field) and a model id. There is no goal field: every Visitor Run plays the Detroit story under the goal every Run shares (*"Make decisions according to your own judgment."*, ADR 0009), which the form names, with the same settings as the maintainers' Runs: the CLI defaults for every other play setting. When the form is opened by touch no field focuses by itself, so the keyboard stays down until you tap a field.
 
 **The model list.** Once you enter a key, the server asks the provider's own list-models endpoint which models the key can use (all seven providers: OpenAI, Anthropic, Google, xAI, DeepSeek, Mistral and OpenRouter; for Google only the models that can chat). The model field then shows that list and filters it as you type; click a model, or pick one with the arrow keys and Enter. A rejected key and an unreachable provider give different messages, and the field stays free text, so a listing that fails never stops you typing a model id yourself. Each visitor (client IP) can list models ten times a minute; past that the server answers 429 with a message to wait. A provider's paged list is read at most 20 pages deep.
 

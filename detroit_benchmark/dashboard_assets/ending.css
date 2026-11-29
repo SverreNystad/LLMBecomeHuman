@@ -52,7 +52,6 @@
 .ending-news li { position: relative; padding-left: 12px; font-size: 12px; line-height: 1.45; font-style: italic; color: var(--ending-label); }
 .ending-news li::before { content: ""; position: absolute; left: 0; top: .6em; width: 5px; height: 1px; background: var(--run-color); }
 
-.ending-note { margin: 16px 0 0; padding-top: 10px; border-top: 1px solid var(--ending-line); font-size: 11.5px; color: var(--ending-label); }
 
 body.is-phone .ending-summary { left: auto; width: auto; transform: none; padding: 16px 16px 12px; }
 /* On a phone the Runs stack, one under the other, and the Story scrolls down through them. */

@@ -808,7 +808,8 @@ def reasoning_settings(provider: str, model_id: str | None) -> dict:
         major = int(claude.group(1)) if claude else 0
         if major < 5:
             return {}  # Older Claude models only think when asked to.
-        if re.match(r"^claude-(opus-5|sonnet-5|haiku-5-5)$", name):
+        # An alias or its dated snapshot (claude-haiku-5-5-20261015).
+        if re.match(r"^claude-(opus-5|sonnet-5|haiku-5-5)(-\d{8})?$", name):
             # Thinking is on by default and can be disabled on these.
             return {"thinking": {"type": "disabled"}}
         # Opus 5.5, Sonnet 5.5 and Fable reject disabled thinking; for releases
