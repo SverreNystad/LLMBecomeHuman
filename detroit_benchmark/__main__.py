@@ -10,6 +10,7 @@ from .engine import (
     DEFAULT_GOAL,
     DEFAULT_MEMORY_MAX_CHARS,
     DEFAULT_MODELS,
+    ProviderUnavailable,
     Runner,
     read_json,
     validate_graph,
@@ -163,7 +164,14 @@ def main():
             resume=args.resume,
             show_relationships=not args.hide_relationships,
         )
-        print(json.dumps(run.run(), indent=2, ensure_ascii=False))
+        try:
+            summary = run.run()
+        except ProviderUnavailable as exc:
+            # The checkpoint is intact: playing again with --resume continues the Run.
+            raise SystemExit(
+                f"{exc}\nContinue the Run with the same command plus --resume."
+            )
+        print(json.dumps(summary, indent=2, ensure_ascii=False))
     elif args.command == "compare":
         results = []
         for d in args.run_dirs:
