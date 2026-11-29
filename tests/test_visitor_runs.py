@@ -69,9 +69,8 @@ def test_a_started_visitor_run_plays_to_completion_and_is_listed(
     assert run["status"] == "complete"
     assert (run["provider"], run["model"]) == ("anthropic", "claude-test-9")
     assert run["choices"] > 0
-    # The same fidelity mode as the maintainers' recent real Runs.
-    assert run["fidelity"] == "unverified_transcript_approximation"
-    assert run["unverified"] is True
+    # Played permissively, as `play` does: the Run's settings say nothing of it.
+    assert "unverified" not in run
 
     # The first complete Run of its model is public (#76; tests/test_visitor_publication.py).
     assert [r["id"] for r in listing(client)] == [run_id]

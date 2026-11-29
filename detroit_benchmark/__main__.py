@@ -51,11 +51,6 @@ def main():
     play.add_argument("--goal", default=DEFAULT_GOAL)
     play.add_argument("--run-dir", type=Path, required=True)
     play.add_argument(
-        "--allow-unverified",
-        action="store_true",
-        help="EXPLORATORY ONLY: assume unknown conditions/final routes; not valid for scientific scoring",
-    )
-    play.add_argument(
         "--resume",
         action="store_true",
         help="Continue the Run in --run-dir on the story it started with",
@@ -155,7 +150,9 @@ def main():
             model_id=args.model,
             run_dir=args.run_dir,
             goal=args.goal,
-            allow_unverified=args.allow_unverified,
+            # Plays as Visitor Runs do: a condition the story cannot decide takes
+            # its default branch.
+            allow_unverified=True,
             initial_flags=read_json(args.initial_flags) if args.initial_flags else None,
             max_steps=args.max_steps,
             max_prompt_chars=args.max_prompt_chars,

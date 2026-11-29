@@ -82,11 +82,11 @@ function renderFeedback(record, attrs = '') {
     ? `<p class="story-feedback" ${attrs} aria-label="On screen">${lines.map(line => `<span>${esc(line)}</span>`).join('')}</p>`
     : '';
 }
-/* A rule the story could not decide says what the Run assumed; the server words it. */
+/* A rule the story could not decide reads as the branch the Run took; the server words it. */
 function renderRule(item) {
   const record = item.record;
-  const assumed = record.text ? `<p class="story-rule" ${momentAttrs(item)}>${esc(record.text)}</p>` : '';
-  return assumed + renderFeedback(record, momentAttrs(item));
+  const taken = record.text ? `<p class="story-rule" ${momentAttrs(item)}>${esc(record.text)}</p>` : '';
+  return taken + renderFeedback(record, momentAttrs(item));
 }
 /* A model's logo beside the option it chose. Hovering names the model; clicking shows its
  * justification in the card. The logo whose justification is shown is pressed. */

@@ -41,6 +41,7 @@ from .run_timeline import (
     event_output,
     event_scene,
     moment_id,
+    story_text,
     timeline,
 )
 from .visitor_estimate import story_estimate
@@ -305,6 +306,8 @@ def _flowchart_projection(
             )
             if k in node
         }
+        if "description" in nodes[node_id]:
+            nodes[node_id]["description"] = story_text(nodes[node_id]["description"])
         nodes[node_id]["moment"] = moment_id(node_id)
         if node.get("type") == "scene":
             nodes[node_id]["observations"] = node.get("observations", [])

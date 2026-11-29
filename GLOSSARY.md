@@ -21,7 +21,7 @@ A choice at the start of an investigation about how thoroughly to search: thorou
 _Avoid_: investigation strategy, sandbox
 
 **Unlock Requirement**:
-What must have happened earlier for the game to offer an option (e.g. asking about Simon only if Simon is alive, mentioning the statuette only if Connor searched the bathroom in Partners). An option is offered only when the story shows its requirement was met. An option whose requirement the story does not track is still offered, and the Run marks it unverified. An option the game never offers (THANKS in Waiting for Hank..., locked by a bug) is left out.
+What must have happened earlier for the game to offer an option (e.g. asking about Simon only if Simon is alive, mentioning the statuette only if Connor searched the bathroom in Partners). An option is offered only when the story shows its requirement was met. An option whose requirement the story does not track is still offered. An option the game never offers (THANKS in Waiting for Hank..., locked by a bug) is left out.
 _Avoid_: prerequisite, gate, unlock condition
 
 **Seen Condition**:
@@ -121,7 +121,7 @@ The one Shown Run whose text the Story is showing. Other Shown Runs appear in th
 _Avoid_: anchor run, story run, active model
 
 **Ending Summary**:
-A short, readable account of where a Run left the story: each Character's situation, the side characters' Fates, and the state of the world. It is drawn from the Run's recorded outcomes, so it is only as verified as the Run's route.
+A short, readable account of where a Run left the story: each Character's situation, the side characters' Fates, and the state of the world. It is drawn from the Run's recorded outcomes along the route the Run took.
 _Avoid_: final flags, final routes, results
 
 **Moment**:

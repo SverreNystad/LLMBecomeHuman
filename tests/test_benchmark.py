@@ -1,10 +1,16 @@
 import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 from bs4 import BeautifulSoup
 
 from detroit_benchmark.engine import Runner, validate_graph
 from detroit_benchmark.story_rules import Facts, StoryRules
-from tests.dataset import read_events
+from tests.conftest import DETROIT_RUNS
+from tests.dataset import DATASET, read_events
 from detroit_benchmark.ingest import (
     Compiler,
     render_expr,
@@ -870,3 +876,62 @@ def test_rationale_is_cut_to_two_sentences(tmp_path):
     [decision] = [e for e in read_events(tmp_path / "run") if e["type"] == "decision"]
     assert decision["output"]["rationale"] == "First one. Second one!"
     assert decision["untrimmed_rationale"].endswith("Fourth.")
+
+
+def _cli(*args):
+    """Runs ``python -m detroit_benchmark`` with ``args``."""
+    return subprocess.run(
+        [sys.executable, "-m", "detroit_benchmark", *map(str, args)],
+        cwd=Path(__file__).resolve().parents[1],
+        env={**os.environ, "PYTHONIOENCODING": "utf-8"},
+        capture_output=True,
+        encoding="utf-8",
+        check=False,
+    )
+
+
+def test_play_plays_the_story_permissively_without_a_flag(tmp_path):
+    assert DATASET.name == "detroit.json"
+    played = _cli("play", DATASET, "--provider", "mock", "--run-dir", tmp_path / "run")
+    assert played.returncode == 0, played.stderr
+    settings = json.loads(
+        (tmp_path / "run" / "experiment.json").read_text(encoding="utf-8")
+    )
+    assert "allow_unverified" not in settings
+    assert json.loads(played.stdout)["status"] == "complete"
+
+
+def test_play_has_no_allow_unverified_flag(tmp_path):
+    played = _cli(
+        "play",
+        DATASET,
+        "--provider",
+        "mock",
+        "--run-dir",
+        tmp_path / "run",
+        "--allow-unverified",
+    )
+    assert played.returncode != 0
+    assert "--allow-unverified" in played.stderr
+    assert not (tmp_path / "run").exists()
+
+
+def test_validate_strict_still_reports_unverified_conditions_and_inferred_routes():
+    checked = _cli("validate", DATASET, "--strict")
+    report = json.loads(checked.stdout)
+    assert not report["valid"]
+    assert any(e.startswith("Not benchmark-ready") for e in report["errors"])
+    assert any(w.endswith("unverified condition") for w in report["warnings"])
+    assert any(w.endswith("inferred route") for w in report["warnings"])
+
+
+def test_compare_reads_old_runs_that_record_allow_unverified_and_fidelity():
+    old = [DETROIT_RUNS / "synthetic-openai", DETROIT_RUNS / "synthetic-xai"]
+    assert all(
+        "allow_unverified"
+        in json.loads((d / "experiment.json").read_text(encoding="utf-8"))
+        for d in old
+    )
+    compared = _cli("compare", *old)
+    assert compared.returncode == 0, compared.stderr
+    assert len(json.loads(compared.stdout)["runs"]) == 2

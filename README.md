@@ -36,9 +36,9 @@ Open **http://localhost:8000** to see the saved Runs in `runs/`. To browse the w
 With an API key in `.env` for the provider you'll use (see [Prerequisites](#prerequisites)):
 
 ```bash
-docker compose run --rm runner play /app/data/detroit-unverified.json \
+docker compose run --rm runner play /app/data/detroit.json \
   --provider anthropic --model claude-sonnet-4-5 \
-  --run-dir /app/runs/detroit-claude-01 --allow-unverified
+  --run-dir /app/runs/detroit-claude-01
 ```
 
 `--provider mock` plays for free, always picking the first option. Give each Run its own `--run-dir`; `--resume` continues an interrupted one on the story saved in its folder (so a changed story file, after a `git pull` say, never blocks it). Every Run plays under the same goal, *"Make decisions according to your own judgment."*, so that all Runs can be compared; `--goal "..."` plays under another one for a private experiment, and such a Run is never listed in the dashboard. New Runs appear in the dashboard while they play.

@@ -332,7 +332,6 @@ def _metadata(directory_s: str, *_stamps) -> dict[str, Any]:
         "story_title": exp.get("story_title"),
         "synthetic": exp.get("synthetic", False),
         "fidelity": exp.get("fidelity", summary.get("fidelity", "unknown")),
-        "unverified": exp.get("allow_unverified", summary.get("unverified", False)),
         "status": status,
         "choices": decisions,
         "chapters": len(chapters),

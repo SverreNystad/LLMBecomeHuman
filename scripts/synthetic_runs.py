@@ -44,7 +44,7 @@ from detroit_benchmark.engine import (  # noqa: E402
 from detroit_benchmark.run_folder import RunFolder  # noqa: E402
 from detroit_benchmark.story_rules import StoryRules  # noqa: E402
 
-GRAPH = PROJECT / "data" / "detroit-unverified.json"
+GRAPH = PROJECT / "data" / "detroit.json"
 RUNS = PROJECT / "tests" / "fixtures" / "runs" / "detroit"
 
 # Playful caricatures of each family, chosen so the main story splits are covered

@@ -997,11 +997,7 @@ class Runner:
             graph = RunFolder(Path(run_dir)).story_graph() or graph
         report = validate_graph(graph, strict=not allow_unverified)
         if not report["valid"]:
-            raise ValueError(
-                "Invalid graph:\n"
-                + "\n".join(report["errors"][:15])
-                + "\nUse --allow-unverified for exploratory simulations only."
-            )
+            raise ValueError("Invalid graph:\n" + "\n".join(report["errors"][:15]))
         self.graph = graph
         self.rules = StoryRules(graph)
         # On by default (CLI and Visitor Runs): options' relation_hints also become
@@ -1099,7 +1095,6 @@ class Runner:
                 },
                 "graph_sha256": self.story_hash,
                 "fidelity": graph.get("metadata", {}).get("fidelity"),
-                "allow_unverified": allow_unverified,
                 "show_relationships": show_relationships,
                 "initial_flags": initial_flags or {},
                 "story_title": graph.get("metadata", {}).get("title"),
@@ -1586,7 +1581,6 @@ class Runner:
                 "goal": self.goal,
                 "graph_sha256": self.story_hash,
                 "fidelity": self.graph.get("metadata", {}).get("fidelity"),
-                "unverified": self.allow_unverified,
                 "chapters_visited": self.state["chapters_visited"],
                 "number_of_choices": len(self.state["decisions"]),
                 "events_recorded": self.state["event_idx"],

@@ -26,8 +26,8 @@ logger = logging.getLogger(__name__)
 
 # Under the runs root. Its Runs are private: listed only for a request that names their ids.
 VISITOR_FOLDER = "visitor-runs"
-# The story every Visitor Run plays, in the maintainers' Runs' fidelity mode (allow-unverified).
-VISITOR_STORY = Path(__file__).resolve().parents[1] / "data" / "detroit-unverified.json"
+# The story every Visitor Run plays, permissively, as `play` does.
+VISITOR_STORY = Path(__file__).resolve().parents[1] / "data" / "detroit.json"
 STOPPED_BY_VISITOR = "Stopped by the visitor"
 CUT_OFF = "Cut off by a dashboard restart; it cannot be resumed, because its key is gone"
 PROVIDERS = (
