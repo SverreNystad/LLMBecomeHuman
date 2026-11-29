@@ -787,7 +787,7 @@ def _add_visitor_run_routes(
 
         def ended():
             try:
-                publications.settle()  # Public if the first complete Run of its model.
+                publications.settle()  # Public if the latest complete Run of its model.
             finally:
                 playing.release(slot)
 

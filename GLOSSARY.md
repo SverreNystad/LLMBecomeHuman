@@ -75,7 +75,7 @@ One model's complete playthrough of the story. Every Run plays under the same go
 _Avoid_: playthrough, experiment, session
 
 **Visitor Run**:
-A Run started from the dashboard by a visitor with their own API key, always under the goal every Run shares. It becomes public only if it is the first complete Run of its model; otherwise only the visitor who started it sees it.
+A Run started from the dashboard by a visitor with their own API key, always under the goal every Run shares. The latest complete Run of a model (the same provider and model ID) is public, unless the maintainers have committed a Run of that model, which a Visitor Run never replaces. A newer complete Visitor Run of the model takes the place of the older one, which becomes private again. Every other Visitor Run, including a partial or still-playing one, is seen only by the visitor who started it.
 _Avoid_: own run, community run, user run
 
 **Synthetic Run**:

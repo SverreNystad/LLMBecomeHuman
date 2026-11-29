@@ -15,6 +15,7 @@ import threading
 import time
 from collections import deque
 from collections.abc import Callable
+from datetime import datetime, timezone
 from pathlib import Path
 
 import httpx
@@ -207,14 +208,17 @@ def start_visitor_run(
 
 
 # --- Publication ----------------------------------------------------------------------------
-# A Visitor Run that completes becomes public (listed for everyone) if no complete public
-# Run of the same exact provider and model id exists yet, counting the Runs baked into the
-# runs root. The decision is made once, under a lock, and kept in the Run's folder in a
-# file written atomically, so it survives restarts. Partial and playing Runs are never
-# public and stay undecided. Decisions are settled at start-up (for complete Runs a restart
-# cut off before theirs, in order of completion) and whenever a Visitor Run ends. A Run
-# under any goal but the default one is never listed (ADR 0009), so it never counts, and a
-# Visitor Run under another goal is left undecided and is never public.
+# The latest complete Run of a model (the same exact provider and model id) is its public
+# Run (listed for everyone), unless a committed Run of that model exists: one baked into the
+# runs root, outside the Visitor Run folder, which is always public and is never replaced
+# by a Visitor Run. So when a Visitor Run completes, it becomes public and the older public
+# Visitor Run of its model becomes private again; that one stays on the volume and listed
+# for the visitor who started it. "Latest" is by the completion time each Run records in its
+# summary. Every decision is taken here, in one place under one lock, and kept in the Run's
+# folder in a file written atomically, so it survives restarts. Partial and playing Runs are
+# never public and never take part. Decisions are settled at start-up and whenever a Visitor
+# Run ends. A Run under any goal but the default one is never listed (ADR 0009), so it never
+# takes part and is never public.
 
 PUBLICATION_FILE = "publication.json"
 _publication_lock = threading.Lock()
@@ -262,44 +266,59 @@ def _baked_in_runs(root: Path) -> list[Path]:
     ]
 
 
-def _public_models(root: Path) -> set[tuple[str, str]]:
-    baked = [d for d in _baked_in_runs(root) if _is_complete(d) and is_listed(d)]
-    visitors = [d for d in _visitor_runs(root) if is_public(d)]
-    return {_model_of(d) for d in baked + visitors}
+def _completion_order(directory: Path) -> tuple[datetime, str]:
+    """When the Run completed, as recorded in its summary; ties (and a Run that recorded
+    no time, which sorts first) are broken by folder name, so the order never wavers."""
+    completed = RunFolder(directory).metadata()["completed_at"]
+    try:
+        when = datetime.fromisoformat(completed)
+    except (TypeError, ValueError):
+        when = datetime.min
+    if when.tzinfo is None:
+        when = when.replace(tzinfo=timezone.utc)
+    return when, directory.name
+
+
+def _publish(root: Path) -> set[tuple[str, str]]:
+    """Decides which Visitor Runs are public, writes each changed decision, and returns the
+    models that have a complete public Run. The caller holds the publication lock.
+
+    A model with a committed Run (complete, under the default goal) keeps it as its public
+    Run, and none of its Visitor Runs is public. Otherwise its latest complete Visitor Run
+    is public, and every older one is private."""
+    committed = {
+        _model_of(d) for d in _baked_in_runs(root) if _is_complete(d) and is_listed(d)
+    }
+    complete = [d for d in _visitor_runs(root) if _is_complete(d) and is_listed(d)]
+    latest: dict[tuple[str, str], Path] = {}
+    for directory in sorted(complete, key=_completion_order):
+        latest[_model_of(directory)] = directory
+    public_runs = {d for model, d in latest.items() if model not in committed}
+    for directory in complete:
+        public = directory in public_runs
+        decided = _read_json(directory / PUBLICATION_FILE)
+        if decided.get("public") is not public:
+            write_json_atomic(directory / PUBLICATION_FILE, {"public": public})
+    return committed | {_model_of(d) for d in public_runs}
 
 
 class Publications:
-    """Which models under a runs root have a complete public Run: one baked into the runs
-    root or a Visitor Run made public. :meth:`settle` works it out; the dashboard calls it
-    at start-up and whenever a Visitor Run ends, and the answer is kept until the next
-    call, so a visitor's request never scans the runs root."""
+    """Which Visitor Runs under a runs root are public, and which models have a complete
+    public Run: a committed Run (baked into the runs root, outside the Visitor Run folder)
+    or a Visitor Run made public. :meth:`settle` works it out; the dashboard calls it at
+    start-up and whenever a Visitor Run ends, and the answer is kept until the next call,
+    so a visitor's request never scans the runs root."""
 
     def __init__(self, root: Path):
         self.root = root
         self._public: set[tuple[str, str]] = set()
 
     def settle(self) -> None:
-        """Decides, once and for good, whether each complete Visitor Run not yet decided is
-        public: the first of its model to complete is, unless a public Run of it exists."""
+        """Makes the latest complete Visitor Run of each model public, unless a committed
+        Run of that model exists, and every other Visitor Run of it private again. Partial
+        and playing Runs, and Runs under another goal, never take part."""
         with _publication_lock:
-            public = _public_models(self.root)
-            undecided = [
-                d
-                for d in _visitor_runs(self.root)
-                if not (d / PUBLICATION_FILE).exists()
-                and _is_complete(d)
-                and is_listed(d)
-            ]
-            undecided.sort(
-                key=lambda d: RunFolder(d).metadata()["completed_at"] or "",
-            )
-            for directory in undecided:
-                model = _model_of(directory)
-                write_json_atomic(
-                    directory / PUBLICATION_FILE, {"public": model not in public}
-                )
-                public.add(model)
-            self._public = public
+            self._public = _publish(self.root)
 
     def public_run_exists(self, provider: str, model_id: str) -> bool:
         """Whether a complete public Run of this exact provider and model id exists."""
