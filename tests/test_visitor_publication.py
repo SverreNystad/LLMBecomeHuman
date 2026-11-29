@@ -1,5 +1,6 @@
-"""Visitor Runs becoming public over HTTP (#76): the first complete Run of a model is listed
-for everyone; every other Visitor Run stays private.
+"""Visitor Runs becoming public over HTTP (#76, #114): the latest complete Run of a model is
+listed for everyone, unless a committed Run of that model exists; every other Visitor Run
+stays private.
 
 The model factory is built on the engine's `mock` provider, so a whole Run plays in seconds.
 """
@@ -80,14 +81,40 @@ def test_the_first_complete_visitor_run_of_a_model_is_listed_for_everyone(tmp_pa
     assert public_run_exists(client, "openai", "gpt-test-1") is True
 
 
-def test_a_second_complete_run_of_the_same_model_stays_private(tmp_path):
+def eventually_public(client, expected, timeout=30):
+    """The public Runs once they read as ``expected`` (or the deadline passes): a Run reads
+    as finished a moment before its worker settles publication."""
+    deadline = time.time() + timeout
+    while (public := public_ids(client)) != expected and time.time() < deadline:
+        time.sleep(0.02)
+    return public
+
+
+def test_a_newer_complete_run_of_the_same_model_replaces_the_public_one(tmp_path):
     client = visitor_client(tmp_path)
     first = play(client)
     second = play(client)
 
     assert second["status"] == "complete"
+    assert eventually_public(client, [second["id"]]) == [second["id"]]
+    # The older Run is kept, and still listed for the visitor who started it.
+    assert first["id"] in [run["id"] for run in listing(client, first["id"])]
+    assert public_run_exists(client, "openai", "gpt-test-1") is True
+
+
+def test_a_partial_run_never_replaces_the_public_one(tmp_path):
+    first = play(visitor_client(tmp_path))
+
+    def failing(provider, model_id, temperature=0, max_tokens=400, api_key=None):
+        raise RuntimeError("the provider is down")
+
+    client = visitor_client(tmp_path, model_factory=failing)
+    partial = play(client)
+
+    assert partial["status"] == "partial"
+    # Its worker has settled publication once its slot is free again.
+    start_when_free(client)
     assert public_ids(client) == [first["id"]]
-    assert second["id"] in [run["id"] for run in listing(client, second["id"])]
 
 
 def test_models_are_told_apart_by_exact_provider_and_model_id(tmp_path):
@@ -198,16 +225,17 @@ def test_concurrent_completions_of_the_same_model_give_exactly_one_public_run(
     assert len(public) == 1 and public[0] in ids
 
 
-def test_the_public_run_stays_public_and_the_rest_private_after_a_restart(tmp_path):
+def test_the_latest_public_run_stays_public_after_a_restart(tmp_path):
     client = visitor_client(tmp_path)
-    first = play(client)
+    play(client)
     second = play(client)
+    assert eventually_public(client, [second["id"]]) == [second["id"]]
 
     restarted = visitor_client(tmp_path)
-    assert public_ids(restarted) == [first["id"]]
-    play(restarted)
-    assert public_ids(restarted) == [first["id"]]
-    assert second["id"] not in public_ids(restarted)
+    assert public_ids(restarted) == [second["id"]]
+    third = play(restarted)
+    assert eventually_public(restarted, [third["id"]]) == [third["id"]]
+    assert public_ids(visitor_client(tmp_path)) == [third["id"]]
 
 
 def test_without_the_flag_public_visitor_runs_are_still_listed_but_the_check_is_absent(
@@ -228,9 +256,9 @@ def test_publication_is_settled_at_start_up_and_when_a_run_ends_not_per_request(
     tmp_path, monkeypatch
 ):
     scans = []
-    real = visitor_runs._public_models
+    real = visitor_runs._publish
     monkeypatch.setattr(
-        visitor_runs, "_public_models", lambda root: scans.append(root) or real(root)
+        visitor_runs, "_publish", lambda root: scans.append(root) or real(root)
     )
     client = visitor_client(tmp_path)
     assert len(scans) == 1  # At start-up.
