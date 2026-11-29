@@ -756,12 +756,16 @@ def _add_visitor_run_routes(
     @app.get("/api/visitor-runs/estimate")
     def estimate_visitor_run(provider: str, model: str):
         """About how many tokens a Visitor Run uses, and whether a public Run of this
-        exact model exists already (the form warns before Start if so)."""
+        exact model exists already, and whether it is a committed one (the form warns
+        before Start: a committed Run keeps the visitor's private, any other is replaced)."""
         _require_known_provider(provider)
         return {
             **story_estimate(story_path),
             "approximate": True,
             "public_run_exists": publications.public_run_exists(
+                provider, model.strip()
+            ),
+            "committed_run_exists": publications.committed_run_exists(
                 provider, model.strip()
             ),
         }

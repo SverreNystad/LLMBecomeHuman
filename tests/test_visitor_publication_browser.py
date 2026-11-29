@@ -20,6 +20,7 @@ from tests.conftest import DETROIT_RUNS
 
 STORY = DETROIT_RUNS / "synthetic-anthropic" / "story-graph.json"
 WARNING = "A public Run of this model already exists. Yours will be saved but only you will see it."
+REPLACE_NOTE = "A public Run of this model already exists. If yours completes, it takes its place."
 
 
 def mock_factory(provider, model_id, temperature=0, max_tokens=400, api_key=None):
@@ -119,4 +120,6 @@ def test_a_public_visitor_run_is_listed_for_everyone_like_any_other_run(
     page.locator("#visitorRunProvider").select_option("openai")
     page.locator("#visitorRunModel").fill("gpt-first-1")
     page.locator("#visitorRunWarning").wait_for()
+    # A public Visitor Run is replaced by the next one of its model that completes.
+    assert page.locator("#visitorRunWarning").inner_text() == REPLACE_NOTE
     assert page.errors == []

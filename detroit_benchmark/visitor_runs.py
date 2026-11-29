@@ -279,9 +279,10 @@ def _completion_order(directory: Path) -> tuple[datetime, str]:
     return when, directory.name
 
 
-def _publish(root: Path) -> set[tuple[str, str]]:
+def _publish(root: Path) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
     """Decides which Visitor Runs are public, writes each changed decision, and returns the
-    models that have a complete public Run. The caller holds the publication lock.
+    models that have a committed Run and the models that have a complete public Run. The
+    caller holds the publication lock.
 
     A model with a committed Run (complete, under the default goal) keeps it as its public
     Run, and none of its Visitor Runs is public. Otherwise its latest complete Visitor Run
@@ -299,7 +300,7 @@ def _publish(root: Path) -> set[tuple[str, str]]:
         decided = _read_json(directory / PUBLICATION_FILE)
         if decided.get("public") is not public:
             write_json_atomic(directory / PUBLICATION_FILE, {"public": public})
-    return committed | {_model_of(d) for d in public_runs}
+    return committed, committed | {_model_of(d) for d in public_runs}
 
 
 class Publications:
@@ -312,18 +313,25 @@ class Publications:
     def __init__(self, root: Path):
         self.root = root
         self._public: set[tuple[str, str]] = set()
+        self._committed: set[tuple[str, str]] = set()
 
     def settle(self) -> None:
         """Makes the latest complete Visitor Run of each model public, unless a committed
         Run of that model exists, and every other Visitor Run of it private again. Partial
         and playing Runs, and Runs under another goal, never take part."""
         with _publication_lock:
-            self._public = _publish(self.root)
+            self._committed, self._public = _publish(self.root)
 
     def public_run_exists(self, provider: str, model_id: str) -> bool:
         """Whether a complete public Run of this exact provider and model id exists."""
         with _publication_lock:
             return (provider, model_id) in self._public
+
+    def committed_run_exists(self, provider: str, model_id: str) -> bool:
+        """Whether a committed Run of this exact provider and model id exists: then no Visitor
+        Run of it is ever public."""
+        with _publication_lock:
+            return (provider, model_id) in self._committed
 
 
 # --- Stop and play limits ---------------------------------------------------------------------

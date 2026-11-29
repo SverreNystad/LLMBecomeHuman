@@ -79,6 +79,11 @@ def test_the_first_complete_visitor_run_of_a_model_is_listed_for_everyone(tmp_pa
     assert run["status"] == "complete"
     assert public_ids(client) == [run["id"]]
     assert public_run_exists(client, "openai", "gpt-test-1") is True
+    # A public Visitor Run is no committed Run: the next visitor's Run would replace it.
+    response = client.get(
+        "/api/visitor-runs/estimate", params={"provider": "openai", "model": "gpt-test-1"}
+    )
+    assert response.json()["committed_run_exists"] is False
 
 
 def eventually_public(client, expected, timeout=30):

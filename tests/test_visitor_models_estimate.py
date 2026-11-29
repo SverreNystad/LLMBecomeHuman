@@ -262,6 +262,14 @@ def test_the_estimate_says_whether_a_public_run_of_the_exact_model_exists(tmp_pa
     assert estimate(client, "openai", "gpt-unfinished-1")["public_run_exists"] is False
 
 
+def test_the_estimate_says_whether_a_committed_run_of_the_exact_model_exists(tmp_path):
+    """Only a committed Run keeps a visitor's Run private: the form warns on that alone."""
+    write_run(tmp_path / "runs" / "public-run", "openai", "gpt-public-1")
+    client = visitor_client(tmp_path)
+    assert estimate(client, "openai", "gpt-public-1")["committed_run_exists"] is True
+    assert estimate(client, "openrouter", "gpt-public-1")["committed_run_exists"] is False
+
+
 PROJECT = Path(__file__).resolve().parents[1]
 
 
