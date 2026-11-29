@@ -15,13 +15,13 @@ To visualize real benchmark experiments:
 
 ```bash
 uv run python -m detroit_benchmark play story.json --provider openai \
-  --model gpt-4.1-mini --run-dir runs/chatgpt --allow-unverified
+  --model gpt-4.1-mini --run-dir runs/chatgpt
 uv run python -m detroit_benchmark play story.json --provider anthropic \
-  --model claude-sonnet-4-5 --run-dir runs/claude --allow-unverified
+  --model claude-sonnet-4-5 --run-dir runs/claude
 uv run python -m detroit_benchmark dashboard --runs-dir runs
 ```
 
-Supply appropriate API keys to run the models. The dashboard itself uses **no** API keys or model calls, unless it is started with `--allow-own-runs` (see [Visitor Runs](#visitor-runs)). `--allow-unverified` is only for exploratory graphs; actual benchmark scoring requires validated game-state rules.
+Supply appropriate API keys to run the models. The dashboard itself uses **no** API keys or model calls, unless it is started with `--allow-own-runs` (see [Visitor Runs](#visitor-runs)).
 
 The dashboard shows every Run found anywhere under `--runs-dir`. In the Docker image the runs root is `/app/saved_runs`: the maintainers' Runs sit in `runs/`, and Visitor Runs get their own writable `visitor-runs/` folder. In production that folder is a persistent volume, so Visitor Runs survive redeploys. See [Developer Setup](developer_setup.md#docker-compose).
 
@@ -103,9 +103,9 @@ The benchmark runner now supports these `--provider` values:
 Google Gemini adapter `langchain-google-genai` is included in `pyproject.toml`. xAI, DeepSeek, Mistral, and OpenRouter use compatible chat endpoints through `langchain-openai`. An individual model must support the structured output mechanism the runner uses; these integrations are not integration-tested against live APIs here. Set `--model` to an actual model your account can access.
 
 ```bash
-uv run python -m detroit_benchmark play story.json --provider xai --model grok-4 --run-dir runs/grok-4 --allow-unverified
-uv run python -m detroit_benchmark play story.json --provider openai --model gpt-4.1-mini --run-dir runs/gpt-mini --allow-unverified
-uv run python -m detroit_benchmark play story.json --provider anthropic --model claude-sonnet-4-5 --run-dir runs/claude --allow-unverified
+uv run python -m detroit_benchmark play story.json --provider xai --model grok-4 --run-dir runs/grok-4
+uv run python -m detroit_benchmark play story.json --provider openai --model gpt-4.1-mini --run-dir runs/gpt-mini
+uv run python -m detroit_benchmark play story.json --provider anthropic --model claude-sonnet-4-5 --run-dir runs/claude
 uv run python -m detroit_benchmark dashboard --runs-dir runs
 ```
 
@@ -121,8 +121,8 @@ For a Run without `story-graph.json` (one played before this change), the backen
 | -------------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
 | `GET /api/runs?visitor_runs=ID…`       | Discover available recorded experiments; private Visitor Runs are listed only when their ids are named            |
 | `GET /api/runs/{id}`                   | Events, timeline, compact decision records, and the Run's `ending_summary`                                       |
-| `GET /api/runs/{id}/story?chapter=X`   | One chapter's dialogue, inspected details, decisions and assumed outcomes, in order, each with its `moment` id    |
-| `GET /api/runs/{id}/flowchart`         | Full chapter graph, scene script, branch labels, and fidelity/completeness status; each node has a `moment` id, and each route node a `heading` (its question) |
+| `GET /api/runs/{id}/story?chapter=X`   | One chapter's dialogue, inspected details, decisions and the outcomes of conditions, in order, each with its `moment` id    |
+| `GET /api/runs/{id}/flowchart`         | Full chapter graph, scene script, branch labels, story metadata and completeness status; each node has a `moment` id, and each route node a `heading` (its question) |
 | `GET /api/runs/{id}/events/{index}`    | Full stored model input, output, justification, and state transition                                             |
 | `GET /api/compare?run_ids=A&run_ids=B` | Existing pairwise structured comparison API (the frontend fetches each log on its own) |
 | `GET /api/art/manifest`                | Scene-art entries from `data/scene-art.json` whose image is installed locally                                    |

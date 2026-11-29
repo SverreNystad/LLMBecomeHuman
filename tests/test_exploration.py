@@ -350,7 +350,6 @@ def test_chapter_1_flowchart_builds_for_a_fresh_mock_run(dataset, tmp_path):
             "mock",
             "--run-dir",
             str(tmp_path / "run"),
-            "--allow-unverified",
         ],
         check=True,
         cwd=ROOT,
