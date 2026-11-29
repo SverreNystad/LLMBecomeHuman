@@ -17,7 +17,7 @@ from detroit_benchmark.dashboard import (
     _flowchart_projection,
     create_app,
 )
-from detroit_benchmark.engine import Runner
+from detroit_benchmark.engine import DEFAULT_GOAL, Runner
 from tests.test_benchmark import graph, three_segment_graph
 from tests.conftest import DETROIT_RUNS, FAMILIES
 
@@ -223,6 +223,8 @@ def test_demo_family_is_only_cosmetic_and_never_claims_real_model_usage(tmp_path
     assert item["synthetic"] is True
     exp = json.loads((target / "experiment.json").read_text())
     exp["synthetic"] = False
+    # A real Run is listed only under the goal every Run shares.
+    exp["goal"] = DEFAULT_GOAL
     (target / "experiment.json").write_text(json.dumps(exp))
     item = c.get("/api/runs").json()["runs"][0]
     assert item["display_provider"] is None
