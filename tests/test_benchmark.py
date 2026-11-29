@@ -601,6 +601,92 @@ def test_experiment_records_decision_token_and_reasoning_settings(tmp_path):
     assert limits["reasoning"] == {"thinking_budget": 0}
 
 
+ALWAYS_REASONS = {"always_reasons": True}
+
+
+@pytest.mark.parametrize(
+    "provider,model,expected",
+    [
+        # The six models chosen for the first Runs.
+        ("openai", "gpt-6-luna", {"reasoning_effort": "low"}),
+        ("anthropic", "claude-haiku-5-5", {"thinking": {"type": "disabled"}}),
+        ("google", "gemini-3.5-flash-lite", {"thinking_level": "low"}),
+        ("xai", "grok-4.3", ALWAYS_REASONS),
+        ("deepseek", "deepseek-v4.1-flash", {}),
+        ("mistral", "mistral-small-4", {}),
+        ("mistral", "mistral-small-latest", {}),
+        # One future version of each family.
+        ("openai", "gpt-7", {"reasoning_effort": "low"}),
+        ("openai", "o5-mini", {"reasoning_effort": "low"}),
+        ("anthropic", "claude-haiku-6", {"reasoning_effort": "low"}),
+        ("anthropic", "claude-sonnet-6-1", {"reasoning_effort": "low"}),
+        ("google", "gemini-4-flash", {"thinking_level": "low"}),
+        ("xai", "grok-5", ALWAYS_REASONS),
+        ("deepseek", "deepseek-reasoner", ALWAYS_REASONS),
+        ("mistral", "magistral-medium-latest", ALWAYS_REASONS),
+        (
+            "openrouter",
+            "openai/gpt-6-luna",
+            {"extra_body": {"reasoning": {"effort": "low"}}},
+        ),
+        # Newer models in between.
+        ("openai", "gpt-5.5", {"reasoning_effort": "low"}),
+        ("openai", "gpt-6", {"reasoning_effort": "low"}),
+        ("anthropic", "claude-opus-5-5", {"reasoning_effort": "low"}),
+        ("anthropic", "claude-sonnet-5-5", {"reasoning_effort": "low"}),
+        ("anthropic", "claude-fable-5-2", {"reasoning_effort": "low"}),
+        ("google", "gemini-3.1-flash-lite", {"thinking_level": "low"}),
+        ("xai", "grok-4-1-fast-non-reasoning", {}),
+        # Older models keep today's settings.
+        ("openai", "gpt-4.1-mini", {}),
+        ("openai", "gpt-4o", {}),
+        ("openai", "o4-mini", {"reasoning_effort": "low"}),
+        ("openai", "gpt-5", {"reasoning_effort": "minimal"}),
+        ("openai", "gpt-5-mini", {"reasoning_effort": "minimal"}),
+        ("openai", "gpt-5.1", {"reasoning_effort": "low"}),
+        ("anthropic", "claude-haiku-4-5", {}),
+        ("anthropic", "claude-sonnet-4-5", {}),
+        ("anthropic", "claude-opus-4-8", {}),
+        ("anthropic", "claude-sonnet-5", {"thinking": {"type": "disabled"}}),
+        ("anthropic", "claude-opus-5", {"thinking": {"type": "disabled"}}),
+        ("google", "gemini-2.5-flash", {"thinking_budget": 0}),
+        ("google", "gemini-2.5-flash-lite", {"thinking_budget": 0}),
+        ("google", "gemini-2.5-pro", {"thinking_budget": 128}),
+        ("google", "gemini-3-pro-preview", {"thinking_level": "low"}),
+        ("xai", "grok-3-mini", {"reasoning_effort": "low"}),
+        ("xai", "grok-3", {}),
+        ("deepseek", "deepseek-chat", {}),
+        ("openrouter", "x/y", {"extra_body": {"reasoning": {"effort": "low"}}}),
+    ],
+)
+def test_each_model_gets_its_lowest_reasoning_setting(provider, model, expected):
+    from detroit_benchmark.engine import reasoning_settings
+
+    assert reasoning_settings(provider, model) == expected
+
+
+def test_a_model_that_always_reasons_is_recorded_but_not_sent_to_the_client(
+    monkeypatch, tmp_path
+):
+    built = []
+
+    def factory(provider, model_id, temperature, max_tokens, api_key=None):
+        built.append(model_id)
+        return None  # Plays the mock policy.
+
+    Runner(graph(), "xai", "grok-4.3", tmp_path / "run", model_factory=factory).run()
+    experiment = json.loads((tmp_path / "run" / "experiment.json").read_text())
+    assert experiment["decision_limits"]["reasoning"] == {"always_reasons": True}
+
+    from detroit_benchmark.engine import create_model
+
+    captured = fake_chat_module(monkeypatch, "langchain_openai", "ChatOpenAI")
+    monkeypatch.setenv("XAI_API_KEY", "test-only-key")
+    create_model("xai", "grok-4.3", 0)
+    assert captured["model"] == "grok-4.3"
+    assert "always_reasons" not in captured
+
+
 def fake_chat_module(monkeypatch, module, cls):
     import sys
     from types import SimpleNamespace
