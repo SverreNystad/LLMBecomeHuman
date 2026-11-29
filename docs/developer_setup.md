@@ -52,6 +52,12 @@ UPDATE_DOC_SCREENSHOTS=1 uv run --group browser pytest -q -k browser
 
 The README's Flowchart and Story come from `tests/test_readme_screenshots_browser.py`, over the six Synthetic Runs with the Synthetic Scene Art in `images/`.
 
+### Commit a Run
+
+The Runs in `runs/` are committed, baked into the image and always public, so the folder keeps one Run per exact provider and model id (a model reached through OpenRouter and the same model reached directly are two models). Each lives at `runs/<provider>-<model>`, with every character of the model id other than letters, digits, `.`, `_` and `-` (the `/` and `:` of OpenRouter ids, say) written as `-`: `anthropic-claude-haiku-5-5`, `openrouter-meta-llama-llama-5-70b-free`. Every Run there but a Synthetic Run plays under the default goal. `tests/test_committed_runs.py` fails when any of these rules breaks, so two maintainers playing the same model collide in git instead of both landing.
+
+To replace a committed Run, play the new one into a fresh folder, then commit it in the old folder's place (delete `runs/<provider>-<model>` and move the new Run there). A Visitor Run never replaces a committed one.
+
 ## Docker Compose
 
 `docker compose up --build -d dashboard` serves the dashboard at [http://127.0.0.1:8000](http://127.0.0.1:8000). The saved Runs (`./runs`) and the story data (`./data`) are mounted read-only. The one writable mount is `./visitor_runs` at `/app/saved_runs/visitor-runs`, the Visitor Run folder under the runs root. Docker creates it on first start and it is gitignored.
