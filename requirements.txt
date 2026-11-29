@@ -508,9 +508,9 @@ grpcio==1.85.1 \
     #   google-ai-generativelanguage
     #   google-api-core
     #   grpcio-status
-grpcio-status==1.85.1 \
-    --hash=sha256:3f6ba6090d794b7148b23f03355addd56bee2b78174a12784c4d9b4e28c8928e \
-    --hash=sha256:ef84cb262c7a05fd7c27e61bb70c9f63bce4484ce8b3366585a381fed738fcb0
+grpcio-status==1.85.4 \
+    --hash=sha256:146374bfd7ec75b34927cb0ca1e6253fa6cf0f7a0de276870f27c44651c7bdfd \
+    --hash=sha256:fbb3daafed3adba6ca2429508625a92b1b8ba35231788a6399c8c16661a8e997
     # via google-api-core
 h11==0.16.0 \
     --hash=sha256:4e35b956cf45792e4caa5885e69fba00bdbc6ffafbfa020300e549b208ee5ff1 \
