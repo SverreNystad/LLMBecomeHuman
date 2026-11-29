@@ -9,12 +9,15 @@ See ADR 0003.
 
 from __future__ import annotations
 
+import hashlib
 import logging
+import os
 import secrets
 import threading
 import time
 from collections import deque
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -30,7 +33,9 @@ VISITOR_FOLDER = "visitor-runs"
 # The story every Visitor Run plays, permissively, as `play` does.
 VISITOR_STORY = Path(__file__).resolve().parents[1] / "data" / "detroit.json"
 STOPPED_BY_VISITOR = "Stopped by the visitor"
-CUT_OFF = "Cut off by a dashboard restart; it cannot be resumed, because its key is gone"
+CUT_OFF = (
+    "Cut off by a dashboard restart; it cannot be resumed, because its key is gone"
+)
 PROVIDERS = (
     "openai",
     "anthropic",
@@ -165,16 +170,23 @@ def start_visitor_run(
     model_factory: ModelFactory,
     *,
     stop_requested: threading.Event | None = None,
+    on_begin: Callable[[Path], None] | None = None,
     on_end: Callable[[], None] | None = None,
 ) -> Path:
     """Starts a Visitor Run under the default goal and returns its folder. Its first files
     are written before this returns, so the Run is listed (as playing) straight away.
 
-    Setting ``stop_requested`` ends the Run after the model call under way; it is kept as a partial
-    Run. A Run that fails is kept as partial too. ``on_end`` is called once it ends, however
-    (the dashboard then decides whether a complete Run is public)."""
+    ``on_begin`` is called with the Run's folder, made but still empty, before the Run is
+    begun in it (the dashboard starts its heartbeat there, so no other process takes it
+    for a Run cut off). Setting ``stop_requested`` ends the Run after the model call under
+    way; it is kept as a partial Run. A Run that fails is kept as partial too. ``on_end``
+    is called once it ends, however (the dashboard then decides whether a complete Run is
+    public)."""
     graph = read_json(story)
     directory = root / VISITOR_FOLDER / secrets.token_urlsafe(18)
+    directory.mkdir(parents=True)
+    if on_begin is not None:
+        on_begin(directory)
     runner = Runner(
         graph=graph,
         provider=provider,
@@ -218,10 +230,56 @@ def start_visitor_run(
 # folder in a file written atomically, so it survives restarts. Partial and playing Runs are
 # never public and never take part. Decisions are settled at start-up and whenever a Visitor
 # Run ends. A Run under any goal but the default one is never listed (ADR 0009), so it never
-# takes part and is never public.
+# takes part and is never public. During a redeploy two dashboard processes share the
+# Visitor Run volume, so decisions are also taken under a lock file on the volume.
 
 PUBLICATION_FILE = "publication.json"
+PUBLICATION_LOCK_FILE = ".publication.lock"
 _publication_lock = threading.Lock()
+
+
+@contextmanager
+def _volume_lock(path: Path) -> Iterator[None]:
+    """Holds an exclusive lock on this file, shared with every process that mounts the
+    volume. It is the operating system's lock (flock on Linux, msvcrt on Windows), so the
+    lock goes with its process if that dies: it is never left stale."""
+    with open(path, "a+b") as handle:
+        if os.name == "nt":
+            import msvcrt
+
+            handle.seek(0)
+            while True:
+                try:
+                    msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+                    break
+                except OSError:
+                    time.sleep(0.02)
+            try:
+                yield
+            finally:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle.fileno(), fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(handle.fileno(), fcntl.LOCK_UN)
+
+
+@contextmanager
+def _publication_decision(root: Path) -> Iterator[None]:
+    """The locks publication decisions are taken under: this process's, then the volume's.
+    Without a Visitor Run folder there is nothing to decide, and no lock file is made."""
+    folder = root / VISITOR_FOLDER
+    with _publication_lock:
+        if not folder.is_dir():
+            yield
+            return
+        with _volume_lock(folder / PUBLICATION_LOCK_FILE):
+            yield
 
 
 def _read_json(path: Path) -> dict:
@@ -245,9 +303,9 @@ def is_listed(directory: Path) -> bool:
 
 def is_public(directory: Path) -> bool:
     """Whether this Visitor Run was made public (and is listed at all)."""
-    return _read_json(directory / PUBLICATION_FILE).get(
-        "public"
-    ) is True and is_listed(directory)
+    return _read_json(directory / PUBLICATION_FILE).get("public") is True and is_listed(
+        directory
+    )
 
 
 def _visitor_runs(root: Path) -> list[Path]:
@@ -282,7 +340,7 @@ def _completion_order(directory: Path) -> tuple[datetime, str]:
 def _publish(root: Path) -> tuple[set[tuple[str, str]], set[tuple[str, str]]]:
     """Decides which Visitor Runs are public, writes each changed decision, and returns the
     models that have a committed Run and the models that have a complete public Run. The
-    caller holds the publication lock.
+    caller holds the publication locks, this process's and the volume's.
 
     A model with a committed Run (complete, under the default goal) keeps it as its public
     Run, and none of its Visitor Runs is public. Otherwise its latest complete Visitor Run
@@ -319,7 +377,7 @@ class Publications:
         """Makes the latest complete Visitor Run of each model public, unless a committed
         Run of that model exists, and every other Visitor Run of it private again. Partial
         and playing Runs, and Runs under another goal, never take part."""
-        with _publication_lock:
+        with _publication_decision(self.root):
             self._committed, self._public = _publish(self.root)
 
     def public_run_exists(self, provider: str, model_id: str) -> bool:
@@ -345,7 +403,10 @@ class RateLimit:
     """At most ``limit`` requests per visitor (a client IP) in any ``window`` seconds."""
 
     def __init__(
-        self, limit: int, window: float = 60, clock: Callable[[], float] = time.monotonic
+        self,
+        limit: int,
+        window: float = 60,
+        clock: Callable[[], float] = time.monotonic,
     ):
         self.limit = limit
         self.window = window
@@ -358,7 +419,9 @@ class RateLimit:
         now = self._clock()
         with self._lock:
             # Forgets visitors whose requests all fall outside the window.
-            for other in [v for v, t in self._seen.items() if t[-1] <= now - self.window]:
+            for other in [
+                v for v, t in self._seen.items() if t[-1] <= now - self.window
+            ]:
                 del self._seen[other]
             seen = self._seen.setdefault(visitor, deque())
             while seen and seen[0] <= now - self.window:
@@ -379,35 +442,130 @@ class AlreadyPlaying(Exception):
     """This visitor already has a Visitor Run playing."""
 
 
+class Draining(Exception):
+    """This dashboard process is shutting down (a redeploy): it starts no new Visitor Runs."""
+
+
+# --- Heartbeats and draining ------------------------------------------------------------------
+# During a redeploy two dashboard processes share the Visitor Run volume: the new one serves
+# the site while the old one drains, finishing the Runs it plays. Each playing Visitor Run
+# keeps a heartbeat in its folder, refreshed by the process playing it every
+# HEARTBEAT_SECONDS whatever its model calls take. A heartbeat older than
+# STALE_HEARTBEAT_SECONDS (three missed beats) means no process plays the Run any more; so
+# does a Run with no heartbeat at all (one from before heartbeats). A Run with a fresh
+# heartbeat counts as playing in every process: it is listed as playing, it counts toward
+# the play limits, and it is never cut off. The heartbeat names its visitor only by a hash
+# of their client IP, never by the key, and it is removed when the Run ends.
+
+HEARTBEAT_FILE = "heartbeat.json"
+HEARTBEAT_SECONDS = 10.0
+STALE_HEARTBEAT_SECONDS = 3 * HEARTBEAT_SECONDS
+
+Clock = Callable[[], float]
+
+
+def _visitor_tag(visitor: str) -> str:
+    """How a heartbeat names its visitor: enough to tell visitors apart, not their IP."""
+    return hashlib.sha256(visitor.encode("utf-8")).hexdigest()
+
+
+def _fresh_heartbeat(directory: Path, clock: Clock) -> dict | None:
+    """The Run's heartbeat if it is fresh, else None (stale, or none at all)."""
+    path = directory / HEARTBEAT_FILE
+    beat = read_json_object(path)
+    if beat is None:
+        # Missing, or being replaced this instant (Windows refuses to read it for a
+        # moment): then the file's own time stands in for the beat it records.
+        try:
+            beat = {"beat": path.stat().st_mtime}
+        except OSError:
+            return None
+    when = beat.get("beat")
+    if not isinstance(when, (int, float)) or clock() - when > STALE_HEARTBEAT_SECONDS:
+        return None
+    return beat
+
+
+def _fresh_heartbeats(root: Path, clock: Clock) -> dict[Path, dict]:
+    folder = root / VISITOR_FOLDER
+    if not folder.is_dir():
+        return {}
+    beats = {}
+    for directory in folder.iterdir():
+        if directory.is_dir() and (beat := _fresh_heartbeat(directory, clock)):
+            beats[directory] = beat
+    return beats
+
+
+def _remove_heartbeat(directory: Path) -> None:
+    try:
+        (directory / HEARTBEAT_FILE).unlink(missing_ok=True)
+    except OSError:  # Held open by a reader this instant: it goes stale instead.
+        pass
+
+
 class Slot:
     """One playing Visitor Run's place in the limits, and the switch that stops it."""
 
     def __init__(self, visitor: str):
         self.visitor = visitor
         self.stop_requested = threading.Event()
-        self.run_id: str | None = None
+        self.ended = threading.Event()
+        # Set once the Run's folder is made, just before the Run begins in it.
+        self.directory: Path | None = None
 
 
 class PlayingRuns:
-    """The Visitor Runs playing in this process: at most ``max_playing`` across the site and
-    ``max_per_visitor`` per visitor (a client IP). A slot frees when its Run ends, however."""
+    """The Visitor Runs playing under a runs root: those this process plays, and those with
+    a fresh heartbeat on the volume, which another dashboard process plays. At most
+    ``max_playing`` across the site and ``max_per_visitor`` per visitor (a client IP),
+    counting both. A slot frees when its Run ends, however. ``clock`` (seconds) dates the
+    heartbeats; tests give each process its own."""
 
-    def __init__(self, max_playing: int = 2, max_per_visitor: int = 1):
+    def __init__(
+        self,
+        root: Path,
+        max_playing: int = 2,
+        max_per_visitor: int = 1,
+        clock: Clock = time.time,
+    ):
+        self.root = root
         self.max_playing = max_playing
         self.max_per_visitor = max_per_visitor
+        self._clock = clock
+        # Tells this process's heartbeats from another's.
+        self._process = secrets.token_hex(8)
         self._slots: list[Slot] = []
+        self._draining = False
+        self._abandoned = False
         self._lock = threading.Lock()
+        self._changed = threading.Condition(self._lock)
+
+    def _elsewhere(self) -> list[dict]:
+        """The fresh heartbeats of the Runs another process plays."""
+        return [
+            beat
+            for beat in _fresh_heartbeats(self.root, self._clock).values()
+            if beat.get("process") != self._process
+        ]
 
     def reserve(self, visitor: str) -> Slot:
-        """A slot for a Run about to start; raises AlreadyPlaying or Busy when there is none."""
+        """A slot for a Run about to start; raises Draining, AlreadyPlaying or Busy when
+        there is none."""
         with self._lock:
-            mine = sum(slot.visitor == visitor for slot in self._slots)
+            if self._draining:
+                raise Draining("The site is updating; try again in a minute.")
+            elsewhere = self._elsewhere()
+            tag = _visitor_tag(visitor)
+            mine = sum(slot.visitor == visitor for slot in self._slots) + sum(
+                beat.get("visitor") == tag for beat in elsewhere
+            )
             if mine >= self.max_per_visitor:
                 raise AlreadyPlaying(
                     "You already have a Run playing. Stop it or let it finish before"
                     " starting another."
                 )
-            if len(self._slots) >= self.max_playing:
+            if len(self._slots) + len(elsewhere) >= self.max_playing:
                 raise Busy(
                     "The site is busy: it is already playing as many Visitor Runs as it"
                     " allows. Try again later."
@@ -416,30 +574,95 @@ class PlayingRuns:
             self._slots.append(slot)
             return slot
 
+    def begin(self, slot: Slot, directory: Path) -> None:
+        """The slot's Run is about to begin in this folder: its heartbeat starts, and beats
+        every HEARTBEAT_SECONDS until the slot is released."""
+        with self._lock:
+            slot.directory = directory
+            self._beat(slot)
+        threading.Thread(
+            target=self._keep_beating,
+            args=(slot,),
+            name=f"visitor-run-heartbeat-{directory.name}",
+            daemon=True,
+        ).start()
+
+    def _beat(self, slot: Slot) -> None:
+        """Writes the slot's heartbeat. The caller holds the lock."""
+        write_json_atomic(
+            slot.directory / HEARTBEAT_FILE,
+            {
+                "beat": self._clock(),
+                "process": self._process,
+                "visitor": _visitor_tag(slot.visitor),
+            },
+        )
+
+    def _keep_beating(self, slot: Slot) -> None:
+        while not slot.ended.wait(HEARTBEAT_SECONDS):
+            with self._lock:
+                if slot.ended.is_set():
+                    return
+                try:
+                    self._beat(slot)
+                except OSError as exc:  # Tried again at the next beat.
+                    logger.warning("A Visitor Run's heartbeat failed: %s", exc)
+
     def release(self, slot: Slot) -> None:
         with self._lock:
             if slot in self._slots:
                 self._slots.remove(slot)
+            slot.ended.set()
+            if slot.directory is not None:
+                _remove_heartbeat(slot.directory)
+            self._changed.notify_all()
 
-    def playing_ids(self) -> set[str]:
-        """The ids of the Runs whose slot is still held: their thread has not ended yet."""
+    def playing_folders(self) -> set[Path]:
+        """The folders of the Runs playing: this process's (until their thread has ended
+        and their publication is decided), and those with a fresh heartbeat."""
         with self._lock:
-            return {slot.run_id for slot in self._slots if slot.run_id is not None}
+            own = {slot.directory for slot in self._slots if slot.directory is not None}
+        return own | set(_fresh_heartbeats(self.root, self._clock))
 
-    def stop(self, run_id: str) -> bool:
-        """Asks the playing Run with this id to stop; False if no such Run is playing."""
+    def stop(self, directory: Path) -> bool:
+        """Asks the Run this process plays in this folder to stop; False if it plays no
+        such Run."""
         with self._lock:
-            slot = next((s for s in self._slots if s.run_id == run_id), None)
+            slot = next((s for s in self._slots if s.directory == directory), None)
         if slot is None:
             return False
         slot.stop_requested.set()
         return True
 
+    def drain(self) -> None:
+        """Starts no more Runs from now on (the process is shutting down); those playing
+        play on, and keep beating."""
+        with self._lock:
+            self._draining = True
 
-def mark_cut_off_runs(root: Path) -> None:
-    """At start-up, a Visitor Run still marked in progress was cut off (by a redeploy, say)
-    and can never resume, its key being gone: it is marked partial."""
+    def abandon(self) -> None:
+        """Stops waiting for the playing Runs (a second Ctrl-C). They end with the process,
+        and the next dashboard to start marks them cut off."""
+        with self._lock:
+            self._abandoned = True
+            self._changed.notify_all()
+
+    def wait_until_ended(self, timeout: float | None = None) -> bool:
+        """Waits until no Run plays in this process, or the wait is abandoned; False if
+        some still play after ``timeout`` seconds."""
+        with self._lock:
+            return self._changed.wait_for(
+                lambda: self._abandoned or not self._slots, timeout
+            )
+
+
+def mark_cut_off_runs(root: Path, clock: Clock = time.time) -> None:
+    """At start-up, a Visitor Run still marked in progress whose heartbeat is stale (or
+    missing) was cut off, its process stopped by a redeploy, say, and can never resume, its
+    key being gone: it is marked partial. One with a fresh heartbeat plays on in another
+    process and is left alone."""
     folder = root / VISITOR_FOLDER
     for directory in folder.iterdir() if folder.is_dir() else []:
-        if directory.is_dir():
+        if directory.is_dir() and _fresh_heartbeat(directory, clock) is None:
             RunFolder(directory).stop(CUT_OFF)
+            _remove_heartbeat(directory)

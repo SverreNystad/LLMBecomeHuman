@@ -101,16 +101,41 @@ def main():
         import uvicorn
         from .dashboard import create_app
 
-        print(f"Open http://{args.host}:{args.port} to view the benchmark dashboard")
-        uvicorn.run(
-            create_app(
-                args.runs_dir,
-                args.images_dir,
-                allow_own_runs=args.allow_own_runs,
-            ),
-            host=args.host,
-            port=args.port,
+        app = create_app(
+            args.runs_dir,
+            args.images_dir,
+            allow_own_runs=args.allow_own_runs,
         )
+        playing = app.state.playing_runs
+
+        class DrainingServer(uvicorn.Server):
+            """On SIGTERM (a redeploy) or Ctrl-C the app starts no new Visitor Runs at
+            once, and the shutdown waits until those playing have ended. A second
+            signal stops waiting. Kubernetes kills the process at the end of its grace
+            period whatever is still playing."""
+
+            def handle_exit(self, sig, frame):
+                if self.should_exit:
+                    playing.abandon()
+                else:
+                    playing.drain()
+                    print(
+                        "Shutting down once the Visitor Runs playing have ended"
+                        " (press Ctrl-C again to stop them now)"
+                    )
+                super().handle_exit(sig, frame)
+
+        print(f"Open http://{args.host}:{args.port} to view the benchmark dashboard")
+        DrainingServer(
+            uvicorn.Config(
+                app,
+                host=args.host,
+                port=args.port,
+                # No time limit on the graceful shutdown: the app's own shutdown waits for
+                # its Visitor Runs, and the pod's grace period bounds the wait.
+                timeout_graceful_shutdown=None,
+            )
+        ).run()
     elif args.command == "ingest":
         graph = compile_from_repo(args.repo)
         if args.overrides:
