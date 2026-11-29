@@ -85,6 +85,47 @@ def test_a_run_resumes_only_with_the_model_it_was_played_with(tmp_path):
         Runner(three_segment_graph(), "mock", "other", tmp_path / "run", resume=True)
 
 
+def _story_changed_on_disk():
+    """The three-segment story as a later edit (a git pull, say) left it."""
+    changed = three_segment_graph()
+    changed["nodes"]["s2"]["description"] = "A rewritten kitchen."
+    changed["nodes"]["c2"]["options"][0]["label"] = "Run away with Alice"
+    return changed
+
+
+def test_a_run_resumes_on_the_story_saved_in_its_folder(tmp_path):
+    _played(tmp_path, steps=2)
+    saved = (tmp_path / "run" / "story-graph.json").read_text()
+    runner = Runner(_story_changed_on_disk(), "mock", None, tmp_path / "run", resume=True)
+    runner.run()
+    log = (tmp_path / "run" / "events.jsonl").read_text(encoding="utf-8")
+    assert "Kitchen description." in log and "Protect Alice" in log
+    assert "rewritten" not in log and "Run away" not in log
+    assert (tmp_path / "run" / "story-graph.json").read_text() == saved
+    assert RunFolder(tmp_path / "run").is_complete()
+
+
+def test_a_run_on_a_changed_story_still_resumes_only_with_its_own_model(tmp_path):
+    _played(tmp_path, steps=2)
+    with pytest.raises(ValueError, match="different graph, provider, or model"):
+        Runner(_story_changed_on_disk(), "mock", "other", tmp_path / "run", resume=True)
+
+
+def test_a_complete_run_on_a_changed_story_cannot_be_resumed(tmp_path):
+    _played(tmp_path)
+    with pytest.raises(ValueError, match="already complete"):
+        Runner(_story_changed_on_disk(), "mock", None, tmp_path / "run", resume=True)
+
+
+def test_a_run_whose_saved_story_was_edited_cannot_be_resumed(tmp_path):
+    _played(tmp_path, steps=2)
+    (tmp_path / "run" / "story-graph.json").write_text(
+        json.dumps(_story_changed_on_disk()), encoding="utf-8"
+    )
+    with pytest.raises(ValueError):
+        Runner(_story_changed_on_disk(), "mock", None, tmp_path / "run", resume=True)
+
+
 def test_runs_are_found_under_a_root_in_path_order(tmp_path):
     for name in ("b", "a"):
         Runner(three_segment_graph(), "mock", None, tmp_path / "runs" / name).run()

@@ -233,6 +233,30 @@ def test_resume(tmp_path):
     ] == list(range(7))
 
 
+def test_play_resume_continues_on_the_saved_story_after_the_file_changed(
+    tmp_path, monkeypatch, capsys
+):
+    from detroit_benchmark.__main__ import main
+
+    story, d = tmp_path / "story.json", tmp_path / "run"
+    story.write_text(json.dumps(graph()), encoding="utf-8")
+    Runner(graph(), "mock", None, d).step()
+    changed = graph()
+    changed["nodes"]["ch2"]["description"] = "A console rewritten by a git pull."
+    story.write_text(json.dumps(changed), encoding="utf-8")
+    monkeypatch.setattr(
+        "sys.argv",
+        ["detroit-benchmark", "play", str(story), "--provider", "mock"]
+        + ["--run-dir", str(d), "--resume"],
+    )
+    main()
+    out = capsys.readouterr()
+    assert json.loads(out.out)["status"] == "complete"
+    assert "saved in the Run's folder" in out.err
+    log = (d / "events.jsonl").read_text(encoding="utf-8")
+    assert "requires evidence to unlock" in log and "git pull" not in log
+
+
 def test_unknown_condition_fails_strict(tmp_path):
     g = graph()
     g["nodes"]["gate"]["branches"][0]["when"] = None

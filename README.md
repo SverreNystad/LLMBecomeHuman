@@ -41,7 +41,7 @@ docker compose run --rm runner play /app/data/detroit-unverified.json \
   --run-dir /app/runs/detroit-claude-01 --allow-unverified
 ```
 
-`--provider mock` plays for free, always picking the first option. Give each Run its own `--run-dir`; `--resume` continues an interrupted one and `--goal "..."` changes its goal. New Runs appear in the dashboard while they play.
+`--provider mock` plays for free, always picking the first option. Give each Run its own `--run-dir`; `--resume` continues an interrupted one on the story saved in its folder (so a changed story file, after a `git pull` say, never blocks it), and `--goal "..."` changes its goal. New Runs appear in the dashboard while they play.
 
 ## Run the tests
 

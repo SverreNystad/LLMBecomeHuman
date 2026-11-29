@@ -135,7 +135,8 @@ class RunFolder:
         return state
 
     def _save_story_graph(self, graph: dict) -> None:
-        """Keep the story graph beside the Run, so its untaken branches stay visible."""
+        """Keep the story graph beside the Run, so its untaken branches stay visible
+        and a resume plays on the story the Run started with."""
         path = self._file(STORY_GRAPH)
         if path.exists():
             if (

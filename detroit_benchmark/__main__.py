@@ -3,6 +3,7 @@
 from __future__ import annotations
 import argparse
 import json
+import sys
 from pathlib import Path
 from .ingest import apply_overrides, compile_from_repo
 from .engine import (
@@ -12,7 +13,7 @@ from .engine import (
     read_json,
     validate_graph,
 )
-from .run_folder import RunFolder
+from .run_folder import RunFolder, canonical_hash
 
 
 def main():
@@ -34,7 +35,11 @@ def main():
     play = sub.add_parser(
         "play", help="Run, log, and checkpoint a complete narrative playthrough"
     )
-    play.add_argument("graph", type=Path)
+    play.add_argument(
+        "graph",
+        type=Path,
+        help="Story graph to play; --resume plays on the copy saved in the Run's folder",
+    )
     play.add_argument(
         "--provider",
         choices=list(DEFAULT_MODELS),
@@ -50,7 +55,11 @@ def main():
         action="store_true",
         help="EXPLORATORY ONLY: assume unknown conditions/final routes; not valid for scientific scoring",
     )
-    play.add_argument("--resume", action="store_true")
+    play.add_argument(
+        "--resume",
+        action="store_true",
+        help="Continue the Run in --run-dir on the story it started with",
+    )
     play.add_argument("--max-steps", type=int, default=30000)
     play.add_argument("--max-prompt-chars", type=int, default=350000)
     play.add_argument(
@@ -131,8 +140,17 @@ def main():
         if not result["valid"]:
             raise SystemExit(1)
     elif args.command == "play":
+        graph = read_json(args.graph)
+        if args.resume:
+            saved = RunFolder(args.run_dir).story_graph()
+            if saved is not None and canonical_hash(saved) != canonical_hash(graph):
+                print(
+                    f"Note: {args.graph} has changed since this Run started; "
+                    "it plays on the story saved in the Run's folder.",
+                    file=sys.stderr,
+                )
         run = Runner(
-            graph=read_json(args.graph),
+            graph=graph,
             provider=args.provider,
             model_id=args.model,
             run_dir=args.run_dir,
