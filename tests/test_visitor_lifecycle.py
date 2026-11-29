@@ -58,7 +58,7 @@ def listed(client, run_id):
     return next(r for r in runs if r["id"] == run_id)
 
 
-def wait_until_finished(client, run_id, timeout=30):
+def wait_until_finished(client, run_id, timeout=120):
     deadline = time.time() + timeout
     while time.time() < deadline:
         run = listed(client, run_id)

@@ -132,3 +132,39 @@ def test_runs_are_found_under_a_root_in_path_order(tmp_path):
     (tmp_path / "runs" / "notes").mkdir()
     found = find_runs((tmp_path / "runs").resolve())
     assert [folder.path.name for folder in found] == ["a", "b"]
+
+
+def test_a_checkpoint_write_waits_out_a_reader_holding_the_file(tmp_path, monkeypatch):
+    """On Windows, replacing a file another process is reading (the dashboard) fails for
+    a moment with PermissionError; the write waits that out instead of ending the Run."""
+    import os
+
+    from detroit_benchmark import run_folder
+
+    real_replace = os.replace
+    refusals = []
+
+    def busy_then_free(src, dst):
+        if len(refusals) < 3:
+            refusals.append(dst)
+            raise PermissionError(5, "Access is denied")
+        real_replace(src, dst)
+
+    monkeypatch.setattr(run_folder.os, "replace", busy_then_free)
+    monkeypatch.setattr(run_folder.time, "sleep", lambda seconds: None)
+    target = tmp_path / "checkpoint.json"
+    run_folder.write_json_atomic(target, {"state": "running"})
+    assert json.loads(target.read_text(encoding="utf-8")) == {"state": "running"}
+    assert len(refusals) == 3
+
+
+def test_a_checkpoint_write_still_fails_when_the_file_stays_locked(tmp_path, monkeypatch):
+    from detroit_benchmark import run_folder
+
+    def always_busy(src, dst):
+        raise PermissionError(5, "Access is denied")
+
+    monkeypatch.setattr(run_folder.os, "replace", always_busy)
+    monkeypatch.setattr(run_folder.time, "sleep", lambda seconds: None)
+    with pytest.raises(PermissionError):
+        run_folder.write_json_atomic(tmp_path / "checkpoint.json", {"state": "running"})

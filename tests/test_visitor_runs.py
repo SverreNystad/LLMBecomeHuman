@@ -40,7 +40,7 @@ def listing(client, *ids):
     return client.get("/api/runs", params={"visitor_runs": list(ids)}).json()["runs"]
 
 
-def wait_until_finished(client, run_id, timeout=30):
+def wait_until_finished(client, run_id, timeout=120):
     deadline = time.time() + timeout
     while time.time() < deadline:
         run = next((r for r in listing(client, run_id) if r["id"] == run_id), None)

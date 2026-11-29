@@ -51,13 +51,26 @@ def read_json_object(path: Path) -> dict | None:
     return value if isinstance(value, dict) else None
 
 
+# On Windows a file another process has open (the dashboard reading a playing Run's
+# checkpoint) cannot be replaced for a moment; the write waits up to about 2 s for it.
+REPLACE_ATTEMPTS = 20
+REPLACE_WAIT_SECONDS = 0.1
+
+
 def write_json_atomic(path: Path, obj, indent: int | None = None) -> None:
     """Write JSON so a crash never leaves a half-written file."""
     temp = path.with_suffix(".tmp")
     temp.write_text(
         json.dumps(obj, ensure_ascii=False, indent=indent), encoding="utf-8"
     )
-    os.replace(temp, path)
+    for attempt in range(REPLACE_ATTEMPTS):
+        try:
+            os.replace(temp, path)
+            return
+        except PermissionError:
+            if attempt == REPLACE_ATTEMPTS - 1:
+                raise
+            time.sleep(REPLACE_WAIT_SECONDS)
 
 
 def _parse_event(line: bytes) -> dict | None:
